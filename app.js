@@ -986,10 +986,11 @@ function speakBangla(text) {
     if (!appState.audioEnabled || !text) return;
     stopSpeaking();
 
-    console.log('TTS: Speaking text instantly:', text.substring(0, 50) + '...');
+    console.log('TTS: Speaking text:', text.substring(0, 60) + '...');
 
-    // 1. Instant Playback via Native Browser Speech (Zero network lag, 0.05s response)
+    // If SpeechSynthesis is available and has Bengali voice, use it for zero-latency playback
     if ('speechSynthesis' in window) {
+        window.speechSynthesis.resume();
         if (cachedVoices.length === 0) cachedVoices = window.speechSynthesis.getVoices();
         const bnVoice = cachedVoices.find(v =>
             v.lang === 'bn-BD' || v.lang === 'bn-IN' || v.lang.startsWith('bn') ||
@@ -997,13 +998,13 @@ function speakBangla(text) {
         );
 
         if (bnVoice) {
-            console.log('TTS: Using instant native voice:', bnVoice.name);
+            console.log('TTS: Using native Bengali voice:', bnVoice.name);
             browserSpeak(text);
             return;
         }
     }
 
-    // 2. High-speed Google TTS (Short chunks + fast fetch)
+    // High-quality Google TTS playback with fast sentence chunks
     tryGoogleTTS(text);
 }
 
@@ -1048,8 +1049,7 @@ function splitTextForTTS(text, maxLen) {
 }
 
 function tryGoogleTTS(text) {
-    // Shorter chunks (100 chars) for ultra-fast network download (<150ms)
-    const chunks = splitTextForTTS(text, 100);
+    const chunks = splitTextForTTS(text, 120);
     appState.audioQueue = chunks;
     updateSpeakingUI(true);
     playGoogleChunk(0);
@@ -1069,7 +1069,6 @@ function playGoogleChunk(index) {
     const encoded = encodeURIComponent(text);
     const tl = text.length;
 
-    // Fast Google TTS endpoints
     const urls = [
         `https://translate.google.com/translate_tts?ie=UTF-8&tl=bn&client=tw-ob&q=${encoded}&total=1&idx=0&textlen=${tl}`,
         `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=bn&client=gtx&q=${encoded}&total=1&idx=0&textlen=${tl}`
@@ -1098,7 +1097,7 @@ function tryAudioUrl(urls, urlIndex, chunkIndex) {
         audio.pause();
         audio.src = '';
         tryAudioUrl(urls, urlIndex + 1, chunkIndex);
-    }, 2500); // 2.5s fast timeout
+    }, 3000);
 
     audio.oncanplaythrough = () => {
         clearTimeout(timeout);
@@ -1132,7 +1131,10 @@ function browserSpeak(text) {
         return;
     }
 
-    window.speechSynthesis.cancel();
+    if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+    }
+
     updateSpeakingUI(true);
     appState.isSpeaking = true;
 
@@ -1144,10 +1146,12 @@ function browserSpeakChunk(chunks, index) {
     if (index >= chunks.length) {
         appState.isSpeaking = false;
         updateSpeakingUI(false);
+        window.activeUtterance = null;
         return;
     }
 
     const utterance = new SpeechSynthesisUtterance(chunks[index]);
+    window.activeUtterance = utterance; // Prevent garbage collection in mobile Chrome
 
     if (cachedVoices.length === 0) cachedVoices = window.speechSynthesis.getVoices();
     const bnVoice = cachedVoices.find(v => v.lang === 'bn-BD') ||
@@ -1171,7 +1175,10 @@ function browserSpeakChunk(chunks, index) {
         updateSpeakingUI(true);
     };
 
-    utterance.onend = () => browserSpeakChunk(chunks, index + 1);
+    utterance.onend = () => {
+        browserSpeakChunk(chunks, index + 1);
+    };
+
     utterance.onerror = (e) => {
         console.warn('SpeechSynthesis error:', e.error);
         if (index === 0) {
@@ -1179,6 +1186,7 @@ function browserSpeakChunk(chunks, index) {
         } else {
             appState.isSpeaking = false;
             updateSpeakingUI(false);
+            window.activeUtterance = null;
         }
     };
 
@@ -1194,6 +1202,7 @@ function stopSpeaking() {
     if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
     }
+    window.activeUtterance = null;
     appState.isSpeaking = false;
     appState.audioQueue = [];
     updateSpeakingUI(false);
@@ -1215,8 +1224,15 @@ function speakCurrentAlert() {
 
 function speakForecast() {
     stopSpeaking();
-    // Use detailed 24-hour script if available, otherwise short summary
-    const textToSpeak = appState.detailedForecastAudio || appState.forecastMessage;
+    
+    // If audio script not yet cached, generate on-the-fly from live weather data
+    if (!appState.detailedForecastAudio && appState.weatherData && appState.weatherData.hourly) {
+        const startIdx = findCurrentHourIndex(appState.weatherData.hourly, new Date());
+        const res = generateIntelligent24HourForecast(appState.weatherData.hourly, startIdx);
+        appState.detailedForecastAudio = res.audioScript;
+    }
+
+    const textToSpeak = appState.detailedForecastAudio || appState.forecastMessage || (getLocationDisplayName() + ' এলাকার আবহাওয়া স্বাভাবিক আছে।');
     if (textToSpeak) {
         speakBangla(textToSpeak);
     }
@@ -1224,13 +1240,16 @@ function speakForecast() {
 
 function testAudio() {
     stopSpeaking();
-    // Use detailed 24-hour forecast for test audio too
-    if (appState.detailedForecastAudio) {
-        speakBangla(appState.detailedForecastAudio);
-    } else {
-        const locationName = getLocationDisplayName();
-        speakBangla(locationName + ' এলাকায় বর্তমানে বৃষ্টির পূর্বাভাস নেই।');
+
+    // If audio script not yet cached, generate on-the-fly
+    if (!appState.detailedForecastAudio && appState.weatherData && appState.weatherData.hourly) {
+        const startIdx = findCurrentHourIndex(appState.weatherData.hourly, new Date());
+        const res = generateIntelligent24HourForecast(appState.weatherData.hourly, startIdx);
+        appState.detailedForecastAudio = res.audioScript;
     }
+
+    const textToSpeak = appState.detailedForecastAudio || (getLocationDisplayName() + ' এলাকায় বর্তমানে বৃষ্টির সম্ভাবনা কম।');
+    speakBangla(textToSpeak);
 }
 
 function toggleAudio() {
