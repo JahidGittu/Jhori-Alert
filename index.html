@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ঝড়ি এলার্ট - বৃষ্টির পূর্বাভাস ও সতর্কতা</title>
+    <meta name="description" content="বাংলাদেশের যেকোনো এলাকার বৃষ্টির সময় সঠিক পূর্বাভাস এবং এলার্ট পান">
+    <meta name="theme-color" content="#0a0f1d">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="manifest.json">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- ============ Loading Screen ============ -->
+    <div id="loading-screen" class="screen active">
+        <div class="loading-content">
+            <div class="loading-icon">
+                <svg viewBox="0 0 120 120" class="rain-cloud-svg">
+                    <ellipse cx="60" cy="40" rx="35" ry="22" fill="rgba(255,255,255,0.9)"/>
+                    <ellipse cx="38" cy="45" rx="22" ry="18" fill="rgba(255,255,255,0.85)"/>
+                    <ellipse cx="82" cy="45" rx="22" ry="18" fill="rgba(255,255,255,0.85)"/>
+                    <line x1="35" y1="68" x2="30" y2="88" stroke="rgba(255,255,255,0.7)" stroke-width="2.5" stroke-linecap="round" class="raindrop rd1"/>
+                    <line x1="50" y1="65" x2="45" y2="90" stroke="rgba(255,255,255,0.7)" stroke-width="2.5" stroke-linecap="round" class="raindrop rd2"/>
+                    <line x1="65" y1="68" x2="60" y2="88" stroke="rgba(255,255,255,0.7)" stroke-width="2.5" stroke-linecap="round" class="raindrop rd3"/>
+                    <line x1="80" y1="65" x2="75" y2="85" stroke="rgba(255,255,255,0.7)" stroke-width="2.5" stroke-linecap="round" class="raindrop rd4"/>
+                </svg>
+            </div>
+            <h1 class="loading-title">ঝড়ি এলার্ট</h1>
+            <p class="loading-subtitle">বৃষ্টির আগে জানুন</p>
+            <div class="loading-bar-container">
+                <div class="loading-bar"></div>
+            </div>
+            <p class="loading-status" id="loading-status">আবহাওয়া ডেটা লোড হচ্ছে...</p>
+        </div>
+    </div>
+
+    <!-- ============ Setup Screen ============ -->
+    <div id="setup-screen" class="screen">
+        <div class="setup-container">
+            <div class="setup-header">
+                <div class="setup-icon">🌧️</div>
+                <h1>আপনার এলাকা বাছুন</h1>
+                <p class="setup-desc">সঠিকভাবে বৃষ্টির এলার্ট পেতে আপনার অবস্থান নির্বাচন করুন</p>
+            </div>
+            <button id="btn-gps" class="btn-large btn-gps" onclick="getGPSLocation()">
+                <span class="btn-icon">📍</span>
+                <span class="btn-text">
+                    <span class="btn-main">জিপিএস ব্যবহার করুন</span>
+                    <span class="btn-sub">স্বয়ংক্রিয় GPS লোকেশন নিন</span>
+                </span>
+            </button>
+            <div class="divider-text"><span>অথবা নিচে থেকে বেছে নিন</span></div>
+
+            <!-- বিভাগ -->
+            <div class="select-group">
+                <label for="division-select" class="select-label">বিভাগ নির্বাচন</label>
+                <select id="division-select" class="select-large" onchange="onDivisionChange()">
+                    <option value="">- বিভাগ বাছুন -</option>
+                </select>
+            </div>
+
+            <!-- জেলা -->
+            <div class="select-group" id="district-group" style="display:none;">
+                <label for="district-select" class="select-label">জেলা নির্বাচন</label>
+                <select id="district-select" class="select-large" onchange="onDistrictChange()">
+                    <option value="">- জেলা বাছুন -</option>
+                </select>
+            </div>
+
+            <!-- উপজেলা -->
+            <div class="select-group" id="upazila-group" style="display:none;">
+                <label for="upazila-select" class="select-label">উপজেলা নির্বাচন</label>
+                <select id="upazila-select" class="select-large" onchange="onUpazilaChange()">
+                    <option value="">- উপজেলা বাছুন -</option>
+                </select>
+            </div>
+
+            <!-- এলাকা/গ্রাম -->
+            <div class="select-group" id="area-group" style="display:none;">
+                <label for="area-input" class="select-label">এলাকা / গ্রামের নাম (ঐচ্ছিক)</label>
+                <input type="text" id="area-input" class="input-large" placeholder="যেমন: শাহপুর, পূর্বপাড়া..."  oninput="onAreaInput()">
+            </div>
+
+            <button id="btn-start" class="btn-large btn-primary" style="display:none;" onclick="startApp()">
+                <span class="btn-icon">🚀</span>
+                <span class="btn-text"><span class="btn-main">শুরু করুন</span></span>
+            </button>
+        </div>
+    </div>
+
+    <!-- ============ Main Screen ============ -->
+    <div id="main-screen" class="screen">
+        <header class="main-header">
+            <div class="header-left">
+                <div class="app-logo-small">🌧️</div>
+                <div>
+                    <h1 class="header-title">ঝড়ি এলার্ট</h1>
+                    <p class="header-location" id="header-location">এই এলাকা</p>
+                </div>
+            </div>
+            <button class="btn-icon-only" id="btn-change-location" onclick="showSetup()" title="এলাকা পরিবর্তন">📍</button>
+        </header>
+
+        <main class="main-content">
+            <!-- ===== Alert Banner ===== -->
+            <div id="alert-banner" class="alert-banner hidden">
+                <div class="alert-icon" id="alert-icon">⚠️</div>
+                <div class="alert-text">
+                    <p class="alert-title" id="alert-title">সতর্কতা</p>
+                    <p class="alert-desc" id="alert-desc">শিঘ্রই বৃষ্টি হতে পারে</p>
+                </div>
+                <button class="btn-speak" id="btn-speak-alert" onclick="speakCurrentAlert()" title="শুনে নিন">🔊</button>
+            </div>
+
+            <!-- ===== Section 1: Current Weather ===== -->
+            <div class="weather-card current-weather-card">
+                <div class="card-label">এখন আবহাওয়া</div>
+                <div class="current-weather-main">
+                    <div class="weather-icon-large" id="weather-icon">⛅</div>
+                    <div class="weather-temp-group">
+                        <div class="temp-large" id="current-temp">-°</div>
+                        <div class="weather-desc" id="weather-desc">ডেটা লোড হচ্ছে...</div>
+                    </div>
+                </div>
+                <div class="weather-details">
+                    <div class="detail-item">
+                        <span class="detail-icon">💧</span>
+                        <span class="detail-label">আর্দ্রতা</span>
+                        <span class="detail-value" id="humidity">-%</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-icon">💨</span>
+                        <span class="detail-label">বাতাস</span>
+                        <span class="detail-value" id="wind-speed">- কি.মি.</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-icon">🌧️</span>
+                        <span class="detail-label">বৃষ্টিপাত</span>
+                        <span class="detail-value" id="precipitation">- মি.মি.</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== Section 2: Rain Forecast Timeline ===== -->
+            <div class="weather-card rain-forecast-card">
+                <div class="card-label-row">
+                    <div class="card-label">🌧️ সামনের বৃষ্টির পূর্বাভাস</div>
+                    <button class="btn-speak-forecast" id="btn-speak-forecast" onclick="speakForecast()" title="পূর্বাভাস শুনুন">
+                        <span class="speak-icon">🔊</span>
+                        <span class="speak-text">শুনুন</span>
+                    </button>
+                </div>
+                <div class="forecast-summary" id="forecast-summary">
+                    <p class="forecast-summary-text" id="forecast-summary-text">পূর্বাভাস লোড হচ্ছে...</p>
+                </div>
+                <div class="rain-timeline" id="rain-timeline">
+                    <!-- JS fills this -->
+                </div>
+                <div class="rain-timeline-legend">
+                    <div class="legend-item"><span class="legend-dot low"></span> কম সম্ভাবনা</div>
+                    <div class="legend-item"><span class="legend-dot medium"></span> মাঝারি সম্ভাবনা</div>
+                    <div class="legend-item"><span class="legend-dot high"></span> বেশি সম্ভাবনা</div>
+                </div>
+            </div>
+
+            <!-- ===== Section 3: Hourly Forecast ===== -->
+            <div class="weather-card forecast-card">
+                <div class="card-label">⏰ ঘন্টায় ঘন্টায় আবহাওয়া</div>
+                <div class="hourly-forecast" id="hourly-forecast"></div>
+            </div>
+
+            <!-- ===== Section 4: Rain Probability Meter ===== -->
+            <div class="weather-card rain-meter-card">
+                <div class="card-label">📊 বৃষ্টির সম্ভাবনা</div>
+                <div class="rain-meter-container">
+                    <div class="rain-meter">
+                        <div class="rain-meter-fill" id="rain-meter-fill" style="width: 0%"></div>
+                    </div>
+                    <div class="rain-meter-value" id="rain-meter-value">-%</div>
+                </div>
+                <p class="rain-meter-text" id="rain-meter-text">ডেটা লোড হচ্ছে...</p>
+            </div>
+
+            <!-- ===== Section 5: Alert Settings ===== -->
+            <div class="weather-card alert-settings-card">
+                <div class="card-label">🔔 এলার্ট সেটিংস</div>
+                <p class="alert-settings-desc">বৃষ্টি শুরুর আগে কতক্ষণ আগে জানতে চান?</p>
+                <div class="alert-options">
+                    <label class="alert-option">
+                        <input type="checkbox" id="alert-15" checked onchange="saveAlertSettings()">
+                        <span class="alert-option-label">
+                            <span class="alert-time">১৫ মিনিট</span>
+                            <span class="alert-time-sub">আগে এলার্ট</span>
+                        </span>
+                    </label>
+                    <label class="alert-option">
+                        <input type="checkbox" id="alert-30" checked onchange="saveAlertSettings()">
+                        <span class="alert-option-label">
+                            <span class="alert-time">৩০ মিনিট</span>
+                            <span class="alert-time-sub">আগে এলার্ট</span>
+                        </span>
+                    </label>
+                    <label class="alert-option">
+                        <input type="checkbox" id="alert-60" checked onchange="saveAlertSettings()">
+                        <span class="alert-option-label">
+                            <span class="alert-time">১ ঘন্টা</span>
+                            <span class="alert-time-sub">আগে এলার্ট</span>
+                        </span>
+                    </label>
+                </div>
+                <div class="notification-permission" id="notification-permission" style="display:none;">
+                    <button class="btn-notification" onclick="requestNotificationPermission()">
+                        🔔 ব্রাউজার নোটিফিকেশন চালু করুন
+                    </button>
+                </div>
+            </div>
+
+            <!-- ===== Section 6: Audio ===== -->
+            <div class="weather-card audio-card">
+                <div class="audio-toggle-row">
+                    <div class="audio-info">
+                        <span class="audio-icon">🔊</span>
+                        <div>
+                            <div class="audio-label">অডিও এলার্ট</div>
+                            <div class="audio-desc" id="audio-status-text">চালু আছে</div>
+                        </div>
+                    </div>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="audio-toggle" checked onchange="toggleAudio()">
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <button class="btn-test-audio" onclick="testAudio()">🔊 এখনই শুনুন - পূর্বাভাস শুনে নিন</button>
+            </div>
+
+            <!-- ===== Update Info ===== -->
+            <div class="update-info">
+                <span id="last-update">সর্বশেষ আপডেট: -</span>
+                <button class="btn-refresh" onclick="fetchWeatherData()" title="রিফ্রেশ করুন">🔄</button>
+            </div>
+        </main>
+    </div>
+
+    <script src="data.js"></script>
+    <script src="app.js"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js')
+                    .then(reg => console.log('PWA Service Worker registered:', reg.scope))
+                    .catch(err => console.warn('SW registration failed:', err));
+            });
+        }
+    </script>
+</body>
+</html>

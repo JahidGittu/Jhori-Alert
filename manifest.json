@@ -1,0 +1,24 @@
+{
+  "name": "ঝড়ি এলার্ট - বৃষ্টির পূর্বাভাস",
+  "short_name": "ঝড়ি এলার্ট",
+  "description": "বাংলাদেশের যেকোনো এলাকার বৃষ্টির সময় সঠিক পূর্বাভাস এবং এলার্ট",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0f1d",
+  "theme_color": "#0a0f1d",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
