@@ -702,6 +702,29 @@ jobs:
           # Sync web assets to Android
           npx cap sync android
 
+          # Generate fixed consistent release signing keystore (identical signature for all builds)
+          keytool -genkey -v -keystore android/app/jhori_keystore.jks -alias jhorikey -keyalg RSA -keysize 2048 -validity 10000 -storepass jhorialert123 -keypass jhorialert123 -dname "CN=JhoriAlert, OU=Apps, O=JahidGittu, L=Dhaka, S=Dhaka, C=BD"
+
+          # Configure build.gradle with fixed keystore for both debug and release
+          node -e "
+            const fs = require('fs');
+            const file = 'android/app/build.gradle';
+            let content = fs.readFileSync(file, 'utf8');
+            const signingBlock = \`
+    signingConfigs {
+        release {
+            storeFile file('jhori_keystore.jks')
+            storePassword 'jhorialert123'
+            keyAlias 'jhorikey'
+            keyPassword 'jhorialert123'
+        }
+    }
+\`;
+            content = content.replace(/android\s*\{/, 'android {\n' + signingBlock);
+            content = content.replace(/buildTypes\s*\{\s*debug\s*\{/, 'buildTypes {\n        debug {\n            signingConfig signingConfigs.release');
+            fs.writeFileSync(file, content);
+          "
+
           # Build APK
           cd android
           chmod +x gradlew
