@@ -142,8 +142,8 @@
             </div>
 
             <div class="dashboard-grid">
-                <!-- Column 1: Now Weather & Audio -->
-                <div class="dashboard-col col-now">
+                <!-- Left Column: Current Weather, Hourly Forecast & Audio -->
+                <div class="dashboard-col left-col">
                     <!-- ===== Section 1: Current Weather ===== -->
                     <div class="weather-card current-weather-card">
                         <div class="card-label"><i class="fa-solid fa-cloud-sun-rain" style="color: #60a5fa; margin-right: 6px;"></i> এখন আবহাওয়া</div>
@@ -173,6 +173,12 @@
                         </div>
                     </div>
 
+                    <!-- ===== Section 3: Hourly Forecast ===== -->
+                    <div class="weather-card forecast-card">
+                        <div class="card-label"><i class="fa-solid fa-clock" style="color: #60a5fa; margin-right: 6px;"></i> ঘন্টায় ঘন্টায় আবহাওয়া</div>
+                        <div class="hourly-forecast" id="hourly-forecast"></div>
+                    </div>
+
                     <!-- ===== Section 6: Audio ===== -->
                     <div class="weather-card audio-card">
                         <div class="audio-toggle-row">
@@ -188,12 +194,12 @@
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
-                        <button class="btn-test-audio" onclick="testAudio()"><i class="fa-solid fa-volume-high" style="margin-right: 6px;"></i> এখনই শুনুন - পূর্বাভাস শুনুন</button>
+                        <button class="btn-test-audio" onclick="testAudio()"><i class="fa-solid fa-volume-high" style="margin-right: 6px;"></i> এখনই শুনুন - পূর্বাভাস শুনে নিন</button>
                     </div>
                 </div>
 
-                <!-- Column 2: Rain Forecast Timeline & Meter -->
-                <div class="dashboard-col col-rain">
+                <!-- Right Column: Rain Timeline & Meter -->
+                <div class="dashboard-col right-col">
                     <!-- ===== Section 2: Rain Forecast Timeline ===== -->
                     <div class="weather-card rain-forecast-card">
                         <div class="card-label-row">
@@ -226,64 +232,6 @@
                             <div class="rain-meter-value" id="rain-meter-value">-%</div>
                         </div>
                         <p class="rain-meter-text" id="rain-meter-text">ডেটা লোড হচ্ছে...</p>
-                    </div>
-                </div>
-
-                <!-- Column 3: Hourly Forecast & Alert Settings -->
-                <div class="dashboard-col col-hourly">
-                    <!-- ===== Section 3: Hourly Forecast ===== -->
-                    <div class="weather-card forecast-card">
-                        <div class="card-label"><i class="fa-solid fa-clock" style="color: #60a5fa; margin-right: 6px;"></i> ঘন্টায় ঘন্টায় আবহাওয়া</div>
-                        <div class="hourly-forecast" id="hourly-forecast"></div>
-                    </div>
-
-                    <!-- ===== Section 5: Alert Settings ===== -->
-                    <div class="weather-card alert-settings-card">
-                        <div class="card-label"><i class="fa-solid fa-bell" style="color: #fbbf24; margin-right: 6px;"></i> এলার্ট সেটিংস</div>
-                        <p class="alert-settings-desc">বৃষ্টি শুরুর কতক্ষণ আগে জানতে চান?</p>
-                        <div class="alert-options">
-                            <div class="alert-option-row">
-                                <div class="alert-option-info">
-                                    <span class="alert-option-icon"><i class="fa-solid fa-stopwatch" style="color: #f59e0b;"></i></span>
-                                    <div class="alert-option-label">
-                                        <span class="alert-time">১৫ মিনিট</span>
-                                        <span class="alert-time-sub">বৃষ্টি শুরুর আগে এলার্ট</span>
-                                    </div>
-                                </div>
-                                <label class="toggle-switch-sm">
-                                    <input type="checkbox" id="alert-15" checked onchange="saveAlertSettings()">
-                                    <span class="toggle-slider-sm"></span>
-                                </label>
-                            </div>
-
-                            <div class="alert-option-row">
-                                <div class="alert-option-info">
-                                    <span class="alert-option-icon"><i class="fa-solid fa-stopwatch" style="color: #38bdf8;"></i></span>
-                                    <div class="alert-option-label">
-                                        <span class="alert-time">৩০ মিনিট</span>
-                                        <span class="alert-time-sub">বৃষ্টি শুরুর আগে এলার্ট</span>
-                                    </div>
-                                </div>
-                                <label class="toggle-switch-sm">
-                                    <input type="checkbox" id="alert-30" checked onchange="saveAlertSettings()">
-                                    <span class="toggle-slider-sm"></span>
-                                </label>
-                            </div>
-
-                            <div class="alert-option-row">
-                                <div class="alert-option-info">
-                                    <span class="alert-option-icon"><i class="fa-solid fa-stopwatch" style="color: #818cf8;"></i></span>
-                                    <div class="alert-option-label">
-                                        <span class="alert-time">১ ঘন্টা (৬০ মিনিট)</span>
-                                        <span class="alert-time-sub">বৃষ্টি শুরুর আগে এলার্ট</span>
-                                    </div>
-                                </div>
-                                <label class="toggle-switch-sm">
-                                    <input type="checkbox" id="alert-60" checked onchange="saveAlertSettings()">
-                                    <span class="toggle-slider-sm"></span>
-                                </label>
-                            </div>
-                        </div>
                     </div>
 
                     <!-- ===== Update Info ===== -->

@@ -2213,11 +2213,11 @@ body {
 
     .main-header {
         padding: 12px 0;
-        background: rgba(10, 15, 29, 0.88);
+        background: rgba(10, 15, 29, 0.9);
     }
 
     .main-header-inner {
-        max-width: 1380px;
+        max-width: 1240px;
         padding: 0 24px;
     }
 
@@ -2226,10 +2226,10 @@ body {
         font-size: 13px;
     }
 
-    /* Main Multi-Column Widget Grid */
+    /* Main 2-Column Dashboard Grid */
     .main-content {
-        max-width: 1380px;
-        padding: 16px 24px 40px;
+        max-width: 1240px;
+        padding: 18px 24px 40px;
         gap: 16px;
     }
 
@@ -2242,8 +2242,8 @@ body {
 
     .dashboard-grid {
         display: grid;
-        grid-template-columns: 1fr 1.15fr 1fr;
-        gap: 16px;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px;
         align-items: start;
         width: 100%;
     }
@@ -2276,11 +2276,11 @@ body {
     }
 
     .weather-icon-large {
-        font-size: 54px;
+        font-size: 56px;
     }
 
     .temp-large {
-        font-size: 52px;
+        font-size: 54px;
         line-height: 1;
     }
 
@@ -2311,8 +2311,20 @@ body {
         font-size: 13px;
     }
 
-    .audio-card {
+    .forecast-card {
         padding: 18px 20px;
+        border-radius: 18px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .hour-item {
+        min-width: 68px;
+        padding: 10px 6px;
+        border-radius: 12px;
+    }
+
+    .audio-card {
+        padding: 16px 20px;
         border-radius: 18px;
         border: 1px solid rgba(255, 255, 255, 0.08);
     }
@@ -2332,7 +2344,7 @@ body {
     }
 
     .rain-timeline {
-        max-height: 250px;
+        max-height: 280px;
         padding-right: 6px;
     }
 
@@ -2340,28 +2352,6 @@ body {
         padding: 18px 20px;
         border-radius: 18px;
         border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .forecast-card {
-        padding: 18px 20px;
-        border-radius: 18px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .hour-item {
-        min-width: 68px;
-        padding: 10px 6px;
-        border-radius: 12px;
-    }
-
-    .alert-settings-card {
-        padding: 18px 20px;
-        border-radius: 18px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .alert-option-row {
-        padding: 8px 10px;
     }
 
     .update-info {
@@ -2398,18 +2388,18 @@ body {
 /* Extra Large Screens (1440px+) */
 @media (min-width: 1440px) {
     .main-header-inner {
-        max-width: 1440px;
+        max-width: 1360px;
         padding: 0 32px;
     }
 
     .main-content {
-        max-width: 1440px;
+        max-width: 1360px;
         gap: 20px;
         padding: 20px 32px 48px;
     }
 
     .dashboard-grid {
-        gap: 20px;
+        gap: 24px;
     }
 
     .dashboard-col {

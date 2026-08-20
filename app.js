@@ -764,21 +764,13 @@ function loadAlertSettings() {
     if (saved) {
         try {
             appState.alertSettings = JSON.parse(saved);
-            document.getElementById('alert-15').checked = appState.alertSettings.alert15;
-            document.getElementById('alert-30').checked = appState.alertSettings.alert30;
-            document.getElementById('alert-60').checked = appState.alertSettings.alert60;
         } catch (e) { }
     }
+    syncAlertSettingsToModal();
 }
 
 function saveAlertSettings() {
-    appState.alertSettings = {
-        alert15: document.getElementById('alert-15').checked,
-        alert30: document.getElementById('alert-30').checked,
-        alert60: document.getElementById('alert-60').checked
-    };
     localStorage.setItem('jhori_alert_settings', JSON.stringify(appState.alertSettings));
-    // Sync to Service Worker
     syncAlertSettingsToSW();
 }
 
