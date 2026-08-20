@@ -720,6 +720,7 @@ jobs:
           retention-days: 30
 
       - name: Publish to Public Release Repository (Jhori-Alert-App)
+        continue-on-error: true
         if: env.PUBLIC_TOKEN != ''
         uses: softprops/action-gh-release@v2
         with:

@@ -61,7 +61,7 @@
     <div id="setup-screen" class="screen">
         <div class="setup-container">
             <div class="setup-header">
-                <div class="setup-icon">🌧️</div>
+                <div class="setup-icon"><i class="fa-solid fa-cloud-bolt" style="color: #60a5fa; font-size: 56px;"></i></div>
                 <h1>আপনার এলাকা বাছুন</h1>
                 <p class="setup-desc">সঠিকভাবে বৃষ্টির এলার্ট পেতে আপনার অবস্থান নির্বাচন করুন</p>
             </div>
@@ -105,7 +105,7 @@
             </div>
 
             <button id="btn-start" class="btn-large btn-primary" style="display:none;" onclick="startApp()">
-                <span class="btn-icon">🚀</span>
+                <span class="btn-icon"><i class="fa-solid fa-circle-play"></i></span>
                 <span class="btn-text"><span class="btn-main">শুরু করুন</span></span>
             </button>
         </div>
@@ -115,7 +115,7 @@
     <div id="main-screen" class="screen">
         <header class="main-header">
             <div class="header-left">
-                <div class="app-logo-small">🌧️</div>
+                <div class="app-logo-small"><i class="fa-solid fa-cloud-showers-heavy" style="color: #60a5fa;"></i></div>
                 <div>
                     <h1 class="header-title">ঝড়ি এলার্ট</h1>
                     <p class="header-location" id="header-location">এই এলাকা</p>
@@ -129,19 +129,21 @@
         <main class="main-content">
             <!-- ===== Alert Banner ===== -->
             <div id="alert-banner" class="alert-banner hidden">
-                <div class="alert-icon" id="alert-icon">⚠️</div>
+                <div class="alert-icon" id="alert-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
                 <div class="alert-text">
                     <p class="alert-title" id="alert-title">সতর্কতা</p>
                     <p class="alert-desc" id="alert-desc">শিঘ্রই বৃষ্টি হতে পারে</p>
                 </div>
-                <button class="btn-speak" id="btn-speak-alert" onclick="speakCurrentAlert()" title="শুনে নিন">🔊</button>
+                <button class="btn-speak" id="btn-speak-alert" onclick="speakCurrentAlert()" title="শুনে নিন">
+                    <i class="fa-solid fa-volume-high"></i>
+                </button>
             </div>
 
             <!-- ===== Section 1: Current Weather ===== -->
             <div class="weather-card current-weather-card">
-                <div class="card-label">এখন আবহাওয়া</div>
+                <div class="card-label"><i class="fa-solid fa-cloud-sun-rain" style="color: #60a5fa; margin-right: 6px;"></i> এখন আবহাওয়া</div>
                 <div class="current-weather-main">
-                    <div class="weather-icon-large" id="weather-icon">⛅</div>
+                    <div class="weather-icon-large" id="weather-icon"><i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i></div>
                     <div class="weather-temp-group">
                         <div class="temp-large" id="current-temp">-°</div>
                         <div class="weather-desc" id="weather-desc">ডেটা লোড হচ্ছে...</div>
@@ -149,17 +151,17 @@
                 </div>
                 <div class="weather-details">
                     <div class="detail-item">
-                        <span class="detail-icon">💧</span>
+                        <span class="detail-icon"><i class="fa-solid fa-droplet" style="color: #60a5fa;"></i></span>
                         <span class="detail-label">আর্দ্রতা</span>
                         <span class="detail-value" id="humidity">-%</span>
                     </div>
                     <div class="detail-item">
-                        <span class="detail-icon">💨</span>
+                        <span class="detail-icon"><i class="fa-solid fa-wind" style="color: #a78bfa;"></i></span>
                         <span class="detail-label">বাতাস</span>
                         <span class="detail-value" id="wind-speed">- কি.মি.</span>
                     </div>
                     <div class="detail-item">
-                        <span class="detail-icon">🌧️</span>
+                        <span class="detail-icon"><i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i></span>
                         <span class="detail-label">বৃষ্টিপাত</span>
                         <span class="detail-value" id="precipitation">- মি.মি.</span>
                     </div>
@@ -169,9 +171,9 @@
             <!-- ===== Section 2: Rain Forecast Timeline ===== -->
             <div class="weather-card rain-forecast-card">
                 <div class="card-label-row">
-                    <div class="card-label">🌧️ সামনের বৃষ্টির পূর্বাভাস</div>
+                    <div class="card-label"><i class="fa-solid fa-cloud-showers-heavy" style="color: #60a5fa; margin-right: 6px;"></i> সামনের বৃষ্টির পূর্বাভাস</div>
                     <button class="btn-speak-forecast" id="btn-speak-forecast" onclick="speakForecast()" title="পূর্বাভাস শুনুন">
-                        <span class="speak-icon">🔊</span>
+                        <span class="speak-icon"><i class="fa-solid fa-volume-high"></i></span>
                         <span class="speak-text">শুনুন</span>
                     </button>
                 </div>
@@ -190,13 +192,13 @@
 
             <!-- ===== Section 3: Hourly Forecast ===== -->
             <div class="weather-card forecast-card">
-                <div class="card-label">⏰ ঘন্টায় ঘন্টায় আবহাওয়া</div>
+                <div class="card-label"><i class="fa-solid fa-clock" style="color: #60a5fa; margin-right: 6px;"></i> ঘন্টায় ঘন্টায় আবহাওয়া</div>
                 <div class="hourly-forecast" id="hourly-forecast"></div>
             </div>
 
             <!-- ===== Section 4: Rain Probability Meter ===== -->
             <div class="weather-card rain-meter-card">
-                <div class="card-label">📊 বৃষ্টির সম্ভাবনা</div>
+                <div class="card-label"><i class="fa-solid fa-chart-column" style="color: #38bdf8; margin-right: 6px;"></i> বৃষ্টির সম্ভাবনা</div>
                 <div class="rain-meter-container">
                     <div class="rain-meter">
                         <div class="rain-meter-fill" id="rain-meter-fill" style="width: 0%"></div>
@@ -208,7 +210,7 @@
 
             <!-- ===== Section 5: Alert Settings ===== -->
             <div class="weather-card alert-settings-card">
-                <div class="card-label">🔔 এলার্ট সেটিংস</div>
+                <div class="card-label"><i class="fa-solid fa-bell" style="color: #fbbf24; margin-right: 6px;"></i> এলার্ট সেটিংস</div>
                 <p class="alert-settings-desc">বৃষ্টি শুরুর আগে কতক্ষণ আগে জানতে চান?</p>
                 <div class="alert-options">
                     <label class="alert-option">
@@ -239,7 +241,7 @@
             <div class="weather-card audio-card">
                 <div class="audio-toggle-row">
                     <div class="audio-info">
-                        <span class="audio-icon">🔊</span>
+                        <span class="audio-icon"><i class="fa-solid fa-bullhorn" style="color: #60a5fa;"></i></span>
                         <div>
                             <div class="audio-label">অডিও এলার্ট</div>
                             <div class="audio-desc" id="audio-status-text">চালু আছে</div>
