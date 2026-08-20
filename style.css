@@ -466,17 +466,24 @@ body {
     border: none;
     background: var(--bg-glass);
     border-radius: 50%;
-    font-size: 20px;
+    font-size: 19px;
+    color: #9ca3af; /* Gray 400 */
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: all 0.3s;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .btn-icon-only:hover {
-    background: var(--bg-card-hover);
+    background: rgba(255, 255, 255, 0.1);
+    color: #f3f4f6;
+    transform: rotate(45deg);
+}
+
+.btn-icon-only:active {
+    transform: rotate(90deg) scale(0.92);
 }
 
 .main-content {
