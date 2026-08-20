@@ -213,27 +213,47 @@
                 <div class="card-label"><i class="fa-solid fa-bell" style="color: #fbbf24; margin-right: 6px;"></i> এলার্ট সেটিংস</div>
                 <p class="alert-settings-desc">বৃষ্টি শুরুর আগে কতক্ষণ আগে জানতে চান?</p>
                 <div class="alert-options">
-                    <label class="alert-option">
-                        <input type="checkbox" id="alert-15" checked onchange="saveAlertSettings()">
-                        <span class="alert-option-label">
-                            <span class="alert-time">১৫ মিনিট</span>
-                            <span class="alert-time-sub">আগে এলার্ট</span>
-                        </span>
-                    </label>
-                    <label class="alert-option">
-                        <input type="checkbox" id="alert-30" checked onchange="saveAlertSettings()">
-                        <span class="alert-option-label">
-                            <span class="alert-time">৩০ মিনিট</span>
-                            <span class="alert-time-sub">আগে এলার্ট</span>
-                        </span>
-                    </label>
-                    <label class="alert-option">
-                        <input type="checkbox" id="alert-60" checked onchange="saveAlertSettings()">
-                        <span class="alert-option-label">
-                            <span class="alert-time">১ ঘন্টা</span>
-                            <span class="alert-time-sub">আগে এলার্ট</span>
-                        </span>
-                    </label>
+                    <div class="alert-option-row">
+                        <div class="alert-option-info">
+                            <span class="alert-option-icon"><i class="fa-solid fa-stopwatch" style="color: #f59e0b;"></i></span>
+                            <div class="alert-option-label">
+                                <span class="alert-time">১৫ মিনিট</span>
+                                <span class="alert-time-sub">বৃষ্টি শুরুর আগে এলার্ট</span>
+                            </div>
+                        </div>
+                        <label class="toggle-switch-sm">
+                            <input type="checkbox" id="alert-15" checked onchange="saveAlertSettings()">
+                            <span class="toggle-slider-sm"></span>
+                        </label>
+                    </div>
+
+                    <div class="alert-option-row">
+                        <div class="alert-option-info">
+                            <span class="alert-option-icon"><i class="fa-solid fa-stopwatch" style="color: #38bdf8;"></i></span>
+                            <div class="alert-option-label">
+                                <span class="alert-time">৩০ মিনিট</span>
+                                <span class="alert-time-sub">বৃষ্টি শুরুর আগে এলার্ট</span>
+                            </div>
+                        </div>
+                        <label class="toggle-switch-sm">
+                            <input type="checkbox" id="alert-30" checked onchange="saveAlertSettings()">
+                            <span class="toggle-slider-sm"></span>
+                        </label>
+                    </div>
+
+                    <div class="alert-option-row">
+                        <div class="alert-option-info">
+                            <span class="alert-option-icon"><i class="fa-solid fa-stopwatch" style="color: #818cf8;"></i></span>
+                            <div class="alert-option-label">
+                                <span class="alert-time">১ ঘন্টা (৬০ মিনিট)</span>
+                                <span class="alert-time-sub">বৃষ্টি শুরুর আগে এলার্ট</span>
+                            </div>
+                        </div>
+                        <label class="toggle-switch-sm">
+                            <input type="checkbox" id="alert-60" checked onchange="saveAlertSettings()">
+                            <span class="toggle-slider-sm"></span>
+                        </label>
+                    </div>
                 </div>
             </div>
 
@@ -359,27 +379,36 @@
                     </div>
                     
                     <div class="settings-alert-list">
-                        <label class="settings-alert-item">
+                        <div class="settings-alert-item">
                             <span class="alert-item-label">
-                                <i class="fa-solid fa-stopwatch text-warning"></i>
+                                <i class="fa-solid fa-stopwatch" style="color: #f59e0b;"></i>
                                 <span>১৫ মিনিট আগে সতর্কতা</span>
                             </span>
-                            <input type="checkbox" id="modal-alert-15" checked onchange="syncAlertSettingFromModal('alert15', this.checked)">
-                        </label>
-                        <label class="settings-alert-item">
+                            <label class="toggle-switch-sm">
+                                <input type="checkbox" id="modal-alert-15" checked onchange="syncAlertSettingFromModal('alert15', this.checked)">
+                                <span class="toggle-slider-sm"></span>
+                            </label>
+                        </div>
+                        <div class="settings-alert-item">
                             <span class="alert-item-label">
-                                <i class="fa-solid fa-stopwatch text-info"></i>
+                                <i class="fa-solid fa-stopwatch" style="color: #38bdf8;"></i>
                                 <span>৩০ মিনিট আগে সতর্কতা</span>
                             </span>
-                            <input type="checkbox" id="modal-alert-30" checked onchange="syncAlertSettingFromModal('alert30', this.checked)">
-                        </label>
-                        <label class="settings-alert-item">
+                            <label class="toggle-switch-sm">
+                                <input type="checkbox" id="modal-alert-30" checked onchange="syncAlertSettingFromModal('alert30', this.checked)">
+                                <span class="toggle-slider-sm"></span>
+                            </label>
+                        </div>
+                        <div class="settings-alert-item">
                             <span class="alert-item-label">
-                                <i class="fa-solid fa-stopwatch text-primary"></i>
+                                <i class="fa-solid fa-stopwatch" style="color: #818cf8;"></i>
                                 <span>১ ঘন্টা (৬০ মিনিট) আগে সতর্কতা</span>
                             </span>
-                            <input type="checkbox" id="modal-alert-60" checked onchange="syncAlertSettingFromModal('alert60', this.checked)">
-                        </label>
+                            <label class="toggle-switch-sm">
+                                <input type="checkbox" id="modal-alert-60" checked onchange="syncAlertSettingFromModal('alert60', this.checked)">
+                                <span class="toggle-slider-sm"></span>
+                            </label>
+                        </div>
                     </div>
                 </div>
 

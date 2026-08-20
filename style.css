@@ -1047,29 +1047,33 @@ body {
     gap: 10px;
 }
 
-.alert-option {
+.alert-option-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 18px;
+    background: rgba(15, 23, 42, 0.5);
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    transition: all 0.25s ease;
+}
+
+.alert-option-row:hover {
+    background: rgba(15, 23, 42, 0.8);
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
+.alert-option-info {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 14px 18px;
-    background: var(--bg-glass);
-    border-radius: var(--radius-sm);
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    cursor: pointer;
-    transition: all 0.3s;
+    gap: 12px;
 }
 
-.alert-option:hover {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.1);
-}
-
-.alert-option input[type="checkbox"] {
-    width: 24px;
-    height: 24px;
-    accent-color: var(--accent-blue);
-    cursor: pointer;
-    flex-shrink: 0;
+.alert-option-icon {
+    font-size: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .alert-option-label {
@@ -1078,14 +1082,64 @@ body {
 }
 
 .alert-time {
-    font-size: var(--font-md);
+    font-size: 15px;
     font-weight: 700;
+    color: #f1f5f9;
 }
 
 .alert-time-sub {
-    font-size: var(--font-xs);
-    color: var(--text-muted);
+    font-size: 12px;
+    color: #94a3b8;
     font-weight: 500;
+}
+
+/* Compact Modern iOS/Android Toggle Switch */
+.toggle-switch-sm {
+    position: relative;
+    width: 52px;
+    height: 30px;
+    display: inline-block;
+    flex-shrink: 0;
+}
+
+.toggle-switch-sm input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.toggle-slider-sm {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 20px;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.toggle-slider-sm::before {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 22px;
+    height: 22px;
+    background: #ffffff;
+    border-radius: 50%;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.toggle-switch-sm input:checked + .toggle-slider-sm {
+    background: linear-gradient(135deg, #10b981, #059669);
+    border-color: rgba(16, 185, 129, 0.4);
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.35);
+}
+
+.toggle-switch-sm input:checked + .toggle-slider-sm::before {
+    transform: translateX(22px);
+    background: #ffffff;
 }
 
 .notification-permission {
