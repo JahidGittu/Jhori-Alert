@@ -940,7 +940,7 @@ async function fetchWeatherData() {
     // Use Open-Meteo with apparent_temperature and cloudcover for high accuracy
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
         `&hourly=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,precipitation,weathercode,windspeed_10m,cloudcover` +
-        `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weathercode,windspeed_10m` +
+        `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weathercode,windspeed_10m,cloudcover` +
         `&timezone=Asia/Dhaka&forecast_days=3`;
 
     try {
@@ -982,7 +982,7 @@ async function fetchWeatherData() {
 function getRealCurrentWeatherInfo(current, isNight) {
     const precip = current.precipitation || 0;
     const code = current.weathercode !== undefined ? current.weathercode : (current.weather_code || 0);
-    const cloud = current.cloudcover !== undefined ? current.cloudcover : 50;
+    const cloud = current.cloudcover !== undefined ? current.cloudcover : 80;
 
     // 1. Thunderstorm Cases (Code 95+)
     if (code >= 95) {
@@ -1009,20 +1009,20 @@ function getRealCurrentWeatherInfo(current, isNight) {
     // 3. Light Rain / Rain Showers / Sunshower (রোদ-বৃষ্টি / গুঁড়ি গুঁড়ি বৃষ্টি / ছিটেফোঁটা)
     if (code === 80) {
         return {
-            desc: isNight ? "হালকা বৃষ্টির ঝাপটা" : "রোদ ও ছিটেফোঁটা বৃষ্টি",
-            icon: isNight ? '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>'
+            desc: (cloud < 60 && !isNight) ? "রোদ ও ছিটেফোঁটা বৃষ্টি" : (isNight ? "হালকা বৃষ্টির ঝাপটা" : "ছিটেফোঁটা বৃষ্টি"),
+            icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
         };
     }
     if (code === 51 || code === 53 || code === 55) {
         return {
-            desc: (cloud < 75 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : "গুঁড়ি গুঁড়ি বৃষ্টি",
-            icon: isNight ? '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>'
+            desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : "গুঁড়ি গুঁড়ি বৃষ্টি",
+            icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
         };
     }
     if (code === 61 || precip > 0) {
         return {
-            desc: (cloud < 75 && !isNight) ? "রোদ ও হালকা বৃষ্টি" : "হালকা বৃষ্টি",
-            icon: isNight ? '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>'
+            desc: (cloud < 60 && !isNight) ? "রোদ ও হালকা বৃষ্টি" : "হালকা বৃষ্টি",
+            icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
         };
     }
 
@@ -1035,22 +1035,27 @@ function getRealCurrentWeatherInfo(current, isNight) {
     }
 
     // 5. Cloud / Sun Conditions
-    if (cloud < 25 || code === 0) {
+    // Code 3 or cloud >= 65 is strictly OVERCAST (No sun)
+    if (code === 3 || cloud >= 65) {
         return {
-            desc: isNight ? "পরিষ্কার রাত" : "রৌদ্রোজ্জ্বল ও পরিষ্কার আকাশ",
-            icon: isNight ? '<i class="fa-solid fa-moon" style="color: #f3f4f6;"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>'
-        };
-    } else if (cloud < 75 || code === 1 || code === 2) {
-        return {
-            desc: isNight ? "আংশিক মেঘলা রাত" : "আংশিক মেঘলা ও রোদ",
-            icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
-        };
-    } else {
-        return {
-            desc: isNight ? "মেঘলা রাত" : "মেঘলা আকাশ",
+            desc: isNight ? "মেঘলা রাত" : (cloud >= 85 ? "মেঘাচ্ছন্ন আকাশ" : "মেঘলা আকাশ"),
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>'
         };
     }
+
+    // Code 2 or cloud 30-64% is PARTLY CLOUDY
+    if (code === 2 || cloud >= 30) {
+        return {
+            desc: isNight ? "আংশিক মেঘলা রাত" : "আংশিক মেঘলা",
+            icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
+        };
+    }
+
+    // Code 0/1 or cloud < 30% is CLEAR / SUNNY
+    return {
+        desc: isNight ? "পরিষ্কার রাত" : "রৌদ্রোজ্জ্বল ও পরিষ্কার আকাশ",
+        icon: isNight ? '<i class="fa-solid fa-moon" style="color: #f3f4f6;"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>'
+    };
 }
 
 // ============ UI Update ============
