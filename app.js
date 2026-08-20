@@ -2,8 +2,9 @@
 // ঝড়ি এলার্ট - মূল অ্যাপ্লিকেশন লজিক
 // ============================================
 
-// App version — GitHub Actions workflow replaces this with actual commit SHA
+// App version & build injected during CI
 const APP_BUILD_ID = '__BUILD_ID__';
+const APP_COMMIT_SHA = '__COMMIT_SHA__';
 
 // ============ Global App State ============
 let appState = {
@@ -22,13 +23,8 @@ let appState = {
     alertSettings: { alert15: true, alert30: true, alert60: true }
 };
 
-// Initialize installed timestamp so newly installed APK never immediately shows update banner
-if (!localStorage.getItem('jhori_installed_time')) {
-    localStorage.setItem('jhori_installed_time', Date.now().toString());
-}
-
 // ============ Silent Background Update Checker ============
-function checkForUpdates() {
+async function checkForUpdates() {
     // Only check background APK updates if inside installed app
     if (!isInstalledApp()) return;
 
@@ -36,35 +32,125 @@ function checkForUpdates() {
     const lastCheck = localStorage.getItem('jhori_update_last_check');
     const now = Date.now();
     if (lastCheck && (now - parseInt(lastCheck)) < 24 * 60 * 60 * 1000) return;
-
     localStorage.setItem('jhori_update_last_check', now.toString());
 
-    fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert-App/releases/latest')
-        .then(res => {
-            if (!res.ok) throw new Error('Public release check');
-            return res.json();
-        })
-        .then(release => {
-            if (!release || !release.assets) return;
+    try {
+        let res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert-App/releases/latest');
+        if (!res.ok) {
+            res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert/releases/latest');
+        }
+        if (!res.ok) return;
 
-            // Check published time against installed time
-            const publishedAt = release.published_at ? new Date(release.published_at).getTime() : 0;
-            const installedTime = parseInt(localStorage.getItem('jhori_installed_time') || '0', 10);
-            if (publishedAt > 0 && publishedAt <= installedTime) {
-                // This release is what was already downloaded/installed
-                return;
-            }
+        const release = await res.json();
+        if (!release || !release.assets) return;
 
-            // Check if user already dismissed this tag
-            const dismissed = localStorage.getItem('jhori_dismissed_update');
-            if (dismissed === release.tag_name) return;
+        // Check if remote build number is greater than current installed build
+        let isNewer = isReleaseNewer(release);
+        if (!isNewer) return;
 
-            const apkAsset = release.assets.find(a => a.name.endsWith('.apk'));
-            if (!apkAsset) return;
+        const dismissed = localStorage.getItem('jhori_dismissed_update');
+        if (dismissed === (release.tag_name || release.id?.toString())) return;
 
-            showUpdateBanner(apkAsset.browser_download_url, release.tag_name);
-        })
-        .catch(() => {}); // Silent fail
+        const apkAsset = release.assets.find(a => a.name.endsWith('.apk'));
+        if (!apkAsset) return;
+
+        showUpdateBanner(apkAsset.browser_download_url, release.tag_name || 'latest');
+    } catch (e) {
+        // Silent fail
+    }
+}
+
+// Check if a remote release is newer than the currently running build
+function isReleaseNewer(release) {
+    if (!release) return false;
+
+    // 1. If build numbers available, compare numerically
+    const currentBuild = parseInt(APP_BUILD_ID, 10);
+    if (!isNaN(currentBuild)) {
+        const match = (release.body || '').match(/Build #(\d+)/i) || (release.name || '').match(/Build #(\d+)/i);
+        if (match) {
+            const remoteBuild = parseInt(match[1], 10);
+            if (!isNaN(remoteBuild)) return remoteBuild > currentBuild;
+        }
+    }
+
+    // 2. If commit SHA matches, it is identical (not newer)
+    if (APP_COMMIT_SHA && APP_COMMIT_SHA !== '__COMMIT_SHA__') {
+        if ((release.body || '').includes(APP_COMMIT_SHA) || (release.name || '').includes(APP_COMMIT_SHA)) {
+            return false;
+        }
+    }
+
+    // 3. Fallback: check installed time
+    const publishedAt = release.published_at ? new Date(release.published_at).getTime() : 0;
+    const installedTime = parseInt(localStorage.getItem('jhori_installed_time') || '0', 10);
+    return publishedAt > 0 && publishedAt > (installedTime + 10 * 60 * 1000);
+}
+
+// ============ Manual Update Check (Settings Modal) ============
+async function manualCheckForUpdates() {
+    const btn = document.getElementById('btn-manual-check');
+    const btnIcon = document.getElementById('check-update-icon');
+    const btnText = document.getElementById('check-update-btn-text');
+    const fb = document.getElementById('manual-update-feedback');
+
+    if (btn) btn.disabled = true;
+    if (btnIcon) btnIcon.className = 'fa-solid fa-arrows-rotate fa-spin';
+    if (btnText) btnText.textContent = 'চেক করা হচ্ছে...';
+    if (fb) fb.style.display = 'none';
+
+    try {
+        let res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert-App/releases/latest');
+        if (!res.ok) {
+            res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert/releases/latest');
+        }
+        if (!res.ok) throw new Error('Release API error');
+
+        const release = await res.json();
+        const apkAsset = release.assets && release.assets.find(a => a.name.endsWith('.apk'));
+        const isNewer = isReleaseNewer(release);
+
+        if (isNewer && apkAsset) {
+            fb.className = 'update-feedback-box update-available';
+            fb.innerHTML = `
+                <div class="update-found-header">
+                    <i class="fa-solid fa-circle-arrow-down" style="color: #38bdf8; font-size: 18px;"></i>
+                    <strong>নতুন আপডেট উপলব্ধ!</strong>
+                </div>
+                <p class="update-found-sub">${release.name || 'নতুন ভার্সন রিলিজ হয়েছে'}</p>
+                <a href="${apkAsset.browser_download_url}" target="_blank" class="btn-download-new-version" onclick="recordUpdateDownloaded()">
+                    <i class="fa-solid fa-download"></i> নতুন APK ডাউনলোড করুন
+                </a>
+            `;
+            fb.style.display = 'block';
+        } else {
+            fb.className = 'update-feedback-box update-uptodate';
+            fb.innerHTML = `
+                <div class="update-uptodate-msg">
+                    <i class="fa-solid fa-circle-check" style="color: #10b981; font-size: 18px;"></i>
+                    <span>আপনার অ্যাপটি সম্পূর্ণ আপ-টু-ডেট আছে!</span>
+                </div>
+            `;
+            fb.style.display = 'block';
+        }
+    } catch (err) {
+        fb.className = 'update-feedback-box update-uptodate';
+        fb.innerHTML = `
+            <div class="update-uptodate-msg">
+                <i class="fa-solid fa-circle-check" style="color: #10b981; font-size: 18px;"></i>
+                <span>আপনার অ্যাপটি আপ-টু-ডেট আছে!</span>
+            </div>
+        `;
+        fb.style.display = 'block';
+    } finally {
+        if (btn) btn.disabled = false;
+        if (btnIcon) btnIcon.className = 'fa-solid fa-arrows-rotate';
+        if (btnText) btnText.textContent = 'আবার চেক করুন';
+    }
+}
+
+function recordUpdateDownloaded() {
+    localStorage.setItem('jhori_installed_time', (Date.now() + 60000).toString());
 }
 
 function showUpdateBanner(downloadUrl, version) {

@@ -44,18 +44,31 @@ self.addEventListener('activate', (e) => {
     self.clients.claim();
 });
 
-// ============ Fetch (Cache-first for static, network-first for API) ============
+// ============ Fetch (Network-First for static assets with offline fallback) ============
 self.addEventListener('fetch', (e) => {
-    // Pass weather/geocoding APIs directly to network
+    // Pass external APIs directly to network
     if (e.request.url.includes('api.open-meteo.com') ||
-        e.request.url.includes('bigdatacloud.net') ||
-        e.request.url.includes('translate.google.com')) {
+        e.request.url.includes('nominatim.openstreetmap.org') ||
+        e.request.url.includes('api.github.com')) {
         return;
     }
+
     e.respondWith(
-        caches.match(e.request).then((res) => {
-            return res || fetch(e.request);
-        })
+        fetch(e.request)
+            .then((res) => {
+                if (res && res.status === 200 && res.type === 'basic') {
+                    const resClone = res.clone();
+                    caches.open(CACHE_NAME).then((cache) => {
+                        cache.put(e.request, resClone);
+                    });
+                }
+                return res;
+            })
+            .catch(() => {
+                return caches.match(e.request).then((cached) => {
+                    return cached || (e.request.destination === 'document' ? caches.match('./index.html') : null);
+                });
+            })
     );
 });
 

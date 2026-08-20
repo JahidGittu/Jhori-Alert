@@ -38,10 +38,12 @@ jobs:
           cp index.html style.css app.js data.js manifest.json sw.js dist/ || true
           cp icon.jpg dist/icon.jpg || true
           
-          # Inject build ID (commit SHA) into app.js for update checker
+          # Inject build ID and commit SHA into app.js for update checker
           BUILD_SHA=$(git rev-parse --short HEAD)
-          sed -i "s/__BUILD_ID__/$BUILD_SHA/g" dist/app.js
-          echo "Build ID injected: $BUILD_SHA"
+          RUN_NUM="${{ github.run_number }}"
+          sed -i "s/__BUILD_ID__/$RUN_NUM/g" dist/app.js
+          sed -i "s/__COMMIT_SHA__/$BUILD_SHA/g" dist/app.js
+          echo "Build ID injected: Run #$RUN_NUM, Commit $BUILD_SHA"
 
           # Initialize npm and install Capacitor + native plugins
           npm init -y
@@ -566,6 +568,13 @@ jobs:
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
 
+                  // Clear WebView cache on startup so updated APKs immediately show newest UI
+                  try {
+                      if (this.bridge != null && this.bridge.getWebView() != null) {
+                          this.bridge.getWebView().clearCache(true);
+                      }
+                  } catch (Exception ignored) {}
+
                   // Request notification permission (Android 13+)
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                       if (ContextCompat.checkSelfPermission(this,
@@ -736,13 +745,23 @@ jobs:
             return m + '\n            signingConfig signingConfigs.release';
           });
 
+          if (process.env.RUN_NUMBER) {
+            content = content.replace(/versionCode\s+\d+/, 'versionCode ' + process.env.RUN_NUMBER);
+            content = content.replace(/versionName\s+["'][^"']+["']/, 'versionName "1.0.' + process.env.RUN_NUMBER + '"');
+            console.log('✅ Updated versionCode to ' + process.env.RUN_NUMBER + ' and versionName to 1.0.' + process.env.RUN_NUMBER);
+          }
+
           fs.writeFileSync(file, content);
           console.log('✅ Injected permanent signingConfigs into android/app/build.gradle');
           EOF
 
           node patch_gradle.js
           rm -f patch_gradle.js
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
 
+      - name: Build Android Release APK
+        run: |
           # Build signed APK
           cd android
           chmod +x gradlew
@@ -777,6 +796,8 @@ jobs:
             const token = process.env.PUBLIC_TOKEN;
             const repo = 'JahidGittu/Jhori-Alert-App';
             const apkPath = 'output/Jhori-Alert.apk';
+            const runNum = process.env.RUN_NUMBER || '1';
+            const commitSha = process.env.COMMIT_SHA ? process.env.COMMIT_SHA.substring(0, 7) : 'main';
 
             if (!token) {
               console.log('PUBLIC_REPO_TOKEN secret is not set.');
@@ -802,6 +823,16 @@ jobs:
                 console.log('No existing latest release found.');
               }
 
+              const releaseName = '🌧️ ঝড়ি এলার্ট (Jhori Alert) - Build #' + runNum;
+              const releaseBody = '## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ (Build #' + runNum + ')\n\n' +
+                '✅ **সরাসরি APK ডাউনলোড:**\nনিচের **\`Jhori-Alert.apk\`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!\n\n' +
+                '---\n### 🌟 বিল্ড ইনফো:\n- 🚀 **বিল্ড নম্বর:** Build #' + runNum + '\n- 📦 **কম্যিট:** ' + commitSha + '\n' +
+                '- ⏰ **১৫/৩০/৬০ মিনিট** পূর্বে স্বয়ংক্রিয় বৃষ্টি সতর্কতা\n' +
+                '- 🔊 **স্বয়ংক্রিয় বাংলা ভয়েস এলার্ট (TTS)**\n' +
+                '- ⚙️ **প্রিমিয়াম সেটিংস মোডাল** ও কুইক গ্রাম/এলাকা এডিটর\n' +
+                '- 🔄 **ইন-অ্যাপ অটো আপডেট চেকার**\n' +
+                '- 📍 **জিপিএস ও সমগ্র বাংলাদেশের আবহাওয়া**';
+
               if (!release) {
                 console.log('Creating new release in ' + repo + '...');
                 const createRes = await fetch('https://api.github.com/repos/' + repo + '/releases', {
@@ -810,8 +841,8 @@ jobs:
                   body: JSON.stringify({
                     tag_name: 'latest',
                     target_commitish: 'main',
-                    name: '🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ',
-                    body: '## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ\n\n✅ **সরাসরি APK ডাউনলোড:**\nনিচের **\`Jhori-Alert.apk\`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!\n\n---\n### 🌟 নতুন ফিচার ও সুবিধাসমূহ:\n- ⏰ **১৫/৩০/৬০ মিনিট** পূর্বে স্বয়ংক্রিয় বৃষ্টি সতর্কতা\n- 🔊 **স্বয়ংক্রিয় বাংলা ভয়েস এলার্ট (TTS)**\n- ⚙️ **প্রিমিয়াম সেটিংস মোডাল** ও কুইক গ্রাম/এলাকা এডিটর\n- 🔄 **ইন-অ্যাপ অটো আপডেট চেকার**\n- 📍 **জিপিএস ও সমগ্র বাংলাদেশের আবহাওয়া**',
+                    name: releaseName,
+                    body: releaseBody,
                     draft: false,
                     prerelease: false,
                     make_latest: 'true'
@@ -825,6 +856,16 @@ jobs:
                 }
                 release = await createRes.json();
                 console.log('Successfully created release ID:', release.id);
+              } else {
+                console.log('Updating release info for ID:', release.id);
+                await fetch('https://api.github.com/repos/' + repo + '/releases/' + release.id, {
+                  method: 'PATCH',
+                  headers: { ...headers, 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    name: releaseName,
+                    body: releaseBody
+                  })
+                });
               }
 
               // Delete previous APK asset if it exists
@@ -867,6 +908,8 @@ jobs:
           "
         env:
           PUBLIC_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
 
       - name: Publish Direct APK to Private Repository Releases
         uses: softprops/action-gh-release@v2
@@ -874,7 +917,7 @@ jobs:
           tag_name: latest
           name: "ঝড়ি এলার্ট (Jhori Alert) - Android APK"
           body: |
-            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - সর্বশেষ APK
+            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - সর্বশেষ APK (Build #${{ github.run_number }})
             ✅ **ব্যাকগ্রাউন্ড এলার্ট সহ!** অ্যাপ বন্ধ থাকলেও বৃষ্টির ১৫/৩০/৬০ মিনিট আগে নোটিফিকেশন পাবেন।
           files: output/Jhori-Alert.apk
           draft: false

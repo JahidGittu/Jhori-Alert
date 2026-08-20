@@ -405,8 +405,9 @@
     <script src="data.js"></script>
     <script src="app.js"></script>
     <script>
-        // Service Worker Registration with Periodic Sync
-        if ('serviceWorker' in navigator) {
+        // Service Worker Registration for PWA/Browser (Disabled in Native Capacitor App to prevent stale cache)
+        const isCapacitorNative = !!window.Capacitor || window.location.protocol.startsWith('capacitor') || window.location.protocol === 'file:';
+        if ('serviceWorker' in navigator && !isCapacitorNative) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('./sw.js')
                     .then(async (reg) => {
