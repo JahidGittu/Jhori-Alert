@@ -726,7 +726,8 @@ jobs:
         with:
           repository: JahidGittu/Jhori-Alert-App
           tag_name: latest
-          name: "🌧️ ঝড়ি এলার্ট (Jhori Alert) - সর্বশেষ সংস্করণ"
+          target_commitish: main
+          name: "🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ"
           body: |
             ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ
 
