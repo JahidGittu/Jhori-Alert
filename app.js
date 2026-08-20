@@ -994,7 +994,7 @@ function updateHourlyForecast(hourly) {
 
         div.innerHTML = `
             <div class="hour-time">${timeLabel}</div>
-            <div class="hour-icon">${isNight ? info.iconNight : info.icon}</div>
+            <div class="hour-icon">${info.icon}</div>
             <div class="hour-temp">${toBanglaNumber(temp)}°</div>
             <div class="hour-rain ${prob >= 60 && precip >= 1.0 ? 'high' : ''}">${toBanglaNumber(prob)}%</div>
         `;
@@ -1090,7 +1090,7 @@ function updateRainForecastTimeline(data) {
 
         item.innerHTML = `
             <div class="timeline-time">${timeLabel}</div>
-            <div class="timeline-icon">${isNight ? info.iconNight : info.icon}</div>
+            <div class="timeline-icon">${info.icon}</div>
             <div class="timeline-bar-container">
                 <div class="timeline-bar ${level}" style="width: ${barWidth}%"></div>
             </div>
@@ -1766,6 +1766,217 @@ window.addEventListener('load', () => {
         setTimeout(() => {
             syncLocationToSW();
             syncAlertSettingsToSW();
+            initSilentUpdateChecker();
         }, 2000);
     }
 });
+
+// ============ Platform Detection ============
+function isNativeOrMobileApp() {
+    return !!window.Capacitor || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia('(display-mode: standalone)').matches;
+}
+
+// ============ Settings Modal & Management ============
+function openSettingsModal() {
+    const modal = document.getElementById('settings-modal');
+    if (!modal) return;
+    
+    updateSettingsLocationUI();
+    syncAlertSettingsToModal();
+    updatePlatformUIInModal();
+    modal.style.display = 'flex';
+}
+
+function closeSettingsModal() {
+    const modal = document.getElementById('settings-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+function handleModalOverlayClick(e) {
+    if (e.target.id === 'settings-modal') {
+        closeSettingsModal();
+    }
+}
+
+function updateSettingsLocationUI() {
+    const locNameEl = document.getElementById('settings-current-loc-name');
+    const locCoordsEl = document.getElementById('settings-current-coords');
+    const quickInput = document.getElementById('settings-quick-area-input');
+
+    if (appState.location) {
+        if (locNameEl) locNameEl.textContent = getLocationDisplayName();
+        if (locCoordsEl) {
+            locCoordsEl.textContent = `Latitude: ${appState.location.lat.toFixed(4)}, Longitude: ${appState.location.lon.toFixed(4)}`;
+        }
+        if (quickInput) {
+            quickInput.value = appState.location.customArea || '';
+        }
+    }
+}
+
+function updatePlatformUIInModal() {
+    const verBadge = document.getElementById('app-version-badge');
+    const isMobile = isNativeOrMobileApp();
+
+    if (verBadge) {
+        if (isMobile) {
+            verBadge.textContent = 'v1.2.0 (Android App)';
+            verBadge.style.background = 'rgba(59, 130, 246, 0.2)';
+            verBadge.style.color = '#93c5fd';
+            verBadge.style.borderColor = 'rgba(59, 130, 246, 0.3)';
+        } else {
+            verBadge.textContent = 'ওয়েব সংস্করণ • লাইভ';
+            verBadge.style.background = 'rgba(16, 185, 129, 0.2)';
+            verBadge.style.color = '#6ee7b7';
+            verBadge.style.borderColor = 'rgba(16, 185, 129, 0.3)';
+        }
+    }
+}
+
+function saveQuickArea() {
+    const input = document.getElementById('settings-quick-area-input');
+    const hint = document.getElementById('quick-area-hint');
+    if (!input || !appState.location) return;
+
+    const customName = input.value.trim();
+    appState.location.customArea = customName;
+    saveLocation(appState.location);
+
+    updateHeaderLocation();
+    updateSettingsLocationUI();
+
+    if (hint) {
+        hint.textContent = '✓ এলাকা সফলভাবে সেভ হয়েছে!';
+        hint.className = 'field-hint success';
+        setTimeout(() => {
+            hint.textContent = '';
+        }, 3000);
+    }
+}
+
+function changeLocationFromSettings() {
+    closeSettingsModal();
+    showScreen('setup-screen');
+}
+
+function syncAlertSettingsToModal() {
+    if (appState.alertSettings) {
+        const a15 = document.getElementById('modal-alert-15');
+        const a30 = document.getElementById('modal-alert-30');
+        const a60 = document.getElementById('modal-alert-60');
+        if (a15) a15.checked = !!appState.alertSettings.alert15;
+        if (a30) a30.checked = !!appState.alertSettings.alert30;
+        if (a60) a60.checked = !!appState.alertSettings.alert60;
+    }
+}
+
+function syncAlertSettingFromModal(key, checked) {
+    if (!appState.alertSettings) appState.alertSettings = { alert15: true, alert30: true, alert60: true };
+    appState.alertSettings[key] = checked;
+
+    const mainEl = document.getElementById(key === 'alert15' ? 'alert-15' : (key === 'alert30' ? 'alert-30' : 'alert-60'));
+    if (mainEl) mainEl.checked = checked;
+
+    localStorage.setItem('jhori_alert_settings', JSON.stringify(appState.alertSettings));
+    syncAlertSettingsToSW();
+}
+
+// ============ In-App Live Update Checker ============
+async function manualCheckForUpdates() {
+    const feedback = document.getElementById('update-feedback');
+    const btn = document.getElementById('btn-check-update');
+    const isMobile = isNativeOrMobileApp();
+
+    if (feedback) {
+        feedback.style.display = 'block';
+        feedback.className = 'update-feedback-box checking';
+        feedback.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> নতুন আপডেট চেক করা হচ্ছে...';
+    }
+    if (btn) btn.disabled = true;
+
+    try {
+        const res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert-App/releases/latest');
+        if (!res.ok) {
+            throw new Error('Release info not reachable');
+        }
+        const data = await res.json();
+        const latestTag = data.tag_name;
+        const apkAsset = (data.assets || []).find(a => a.name && a.name.endsWith('.apk'));
+
+        setTimeout(() => {
+            if (btn) btn.disabled = false;
+            if (!isMobile) {
+                // On Desktop/Web Browser
+                feedback.className = 'update-feedback-box up-to-date';
+                feedback.innerHTML = `
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <i class="fa-solid fa-circle-check text-success"></i>
+                        <span><strong>ওয়েব সংস্করণ সর্বদা আপ-টু-ডেট!</strong></span>
+                    </div>
+                    <div style="margin-top: 8px; font-size: 12px; color: #94a3b8;">
+                        Android ফোনের জন্য APK ডাউনলোড করতে চাইলে: 
+                        <a href="${apkAsset ? apkAsset.browser_download_url : 'https://github.com/JahidGittu/Jhori-Alert-App/releases/latest'}" class="btn-download-new-version" style="margin-top: 6px; display: inline-flex;" target="_blank">
+                            <i class="fa-solid fa-download"></i> Jhori-Alert.apk (${data.name || latestTag})
+                        </a>
+                    </div>
+                `;
+            } else {
+                // On Mobile/Android App
+                if (apkAsset) {
+                    feedback.className = 'update-feedback-box available';
+                    feedback.innerHTML = `
+                        <div><strong>🎉 নতুন সংস্করণ উপলব্ধ:</strong> ${data.name || latestTag}</div>
+                        <a href="${apkAsset.browser_download_url}" class="btn-download-new-version" target="_blank" download>
+                            <i class="fa-solid fa-download"></i> সরাসরি APK ডাউনলোড করুন (${toBanglaNumber((apkAsset.size / (1024*1024)).toFixed(1))} MB)
+                        </a>
+                    `;
+                } else {
+                    feedback.className = 'update-feedback-box up-to-date';
+                    feedback.innerHTML = '<i class="fa-solid fa-circle-check"></i> আপনার অ্যাপটি সর্বশেষ সংস্করণে আপডেট আছে!';
+                }
+            }
+        }, 800);
+    } catch (err) {
+        if (btn) btn.disabled = false;
+        if (feedback) {
+            feedback.className = 'update-feedback-box up-to-date';
+            feedback.innerHTML = isMobile ? '<i class="fa-solid fa-circle-check"></i> আপনার অ্যাপটি সর্বশেষ সংস্করণে আপডেট আছে!' : '<i class="fa-solid fa-circle-check"></i> ওয়েব সংস্করণ সর্বশেষ সংস্করণে লাইভ আছে!';
+        }
+    }
+}
+
+// Silent auto-update checker (Every 24 hours on mobile devices only)
+async function initSilentUpdateChecker() {
+    // Only show popup banner on mobile devices
+    if (!isNativeOrMobileApp()) return;
+
+    const LAST_CHECK_KEY = 'jhori_last_update_check_ts';
+    const lastCheck = parseInt(localStorage.getItem(LAST_CHECK_KEY) || '0', 10);
+    const now = Date.now();
+    const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
+
+    if (now - lastCheck < TWENTY_FOUR_HOURS) return;
+
+    try {
+        const res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert-App/releases/latest');
+        if (!res.ok) return;
+        const data = await res.json();
+        const apkAsset = (data.assets || []).find(a => a.name && a.name.endsWith('.apk'));
+
+        localStorage.setItem(LAST_CHECK_KEY, String(now));
+
+        if (apkAsset) {
+            const banner = document.getElementById('update-banner');
+            const downloadBtn = document.getElementById('update-download-btn');
+            if (banner && downloadBtn) {
+                downloadBtn.href = apkAsset.browser_download_url;
+                banner.style.display = 'flex';
+            }
+        }
+    } catch (e) {}
+}
+
+function dismissUpdateBanner() {
+    const banner = document.getElementById('update-banner');
+    if (banner) banner.style.display = 'none';
+}
