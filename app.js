@@ -1072,11 +1072,14 @@ function playAudioStreamChunk(index) {
 
     let player = document.getElementById('tts-player');
     if (!player) {
-        player = new Audio();
+        player = document.createElement('audio');
         player.id = 'tts-player';
+        player.style.display = 'none';
+        document.body.appendChild(player);
     }
 
     appState.currentAudio = player;
+    player.setAttribute('referrerpolicy', 'no-referrer');
     player.src = audioUrl;
 
     let advanceCalled = false;
