@@ -694,7 +694,7 @@ jobs:
 
           echo "✅ App icons processed for all Android densities"
 
-      - name: Sync & Build
+      - name: Sync & Build with Permanent Keystore
         run: |
           # Set Bengali app name
           sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">ঝড়ি এলার্ট<\/string>/g' android/app/src/main/res/values/strings.xml || true
@@ -702,19 +702,62 @@ jobs:
           # Sync web assets to Android
           npx cap sync android
 
-          # Generate fixed persistent debug keystore (guarantees identical signature for all future APK updates)
-          mkdir -p ~/.android
-          keytool -genkey -v -keystore ~/.android/debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" || true
+          # Copy committed permanent keystore
+          mkdir -p android/app
+          if [ -f "keystore/jhori-release.keystore" ]; then
+            cp keystore/jhori-release.keystore android/app/jhori-release.keystore
+            echo "✅ Permanent keystore copied to android/app/jhori-release.keystore"
+          else
+            echo "⚠️ Keystore not found in keystore/ directory!"
+          fi
 
-          # Build APK
+          # Patch android/app/build.gradle with permanent signing config
+          node -e "
+            const fs = require('fs');
+            const file = 'android/app/build.gradle';
+            let content = fs.readFileSync(file, 'utf8');
+
+            const signingBlock = \`
+    signingConfigs {
+        release {
+            storeFile file('jhori-release.keystore')
+            storePassword 'jhorialert2026'
+            keyAlias 'jhorialert'
+            keyPassword 'jhorialert2026'
+        }
+    }
+\`;
+
+            if (!content.includes('signingConfigs {')) {
+              content = content.replace('buildTypes {', signingBlock + '\n    buildTypes {');
+            }
+
+            content = content.replace(/buildTypes\s*\{[\s\S]*?release\s*\{/, (m) => {
+              return m + '\n            signingConfig signingConfigs.release';
+            });
+
+            fs.writeFileSync(file, content);
+            console.log('✅ Injected permanent signingConfigs into android/app/build.gradle');
+          "
+
+          # Build signed APK
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleRelease --stacktrace || ./gradlew assembleDebug --stacktrace
 
-      - name: Copy & Rename APK
+      - name: Copy & Prepare APK Artifact
         run: |
           mkdir -p output
-          cp android/app/build/outputs/apk/debug/app-debug.apk output/Jhori-Alert.apk
+          if [ -f "android/app/build/outputs/apk/release/app-release.apk" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk output/Jhori-Alert.apk
+            echo "✅ Copied release APK to output/Jhori-Alert.apk"
+          elif [ -f "android/app/build/outputs/apk/release/app-release-unsigned.apk" ]; then
+            cp android/app/build/outputs/apk/release/app-release-unsigned.apk output/Jhori-Alert.apk
+            echo "✅ Copied unsigned release APK to output/Jhori-Alert.apk"
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk output/Jhori-Alert.apk
+            echo "✅ Copied debug APK to output/Jhori-Alert.apk"
+          fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
