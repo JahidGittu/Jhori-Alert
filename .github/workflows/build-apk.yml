@@ -705,12 +705,12 @@ jobs:
           # Generate fixed consistent release signing keystore (identical signature for all builds)
           keytool -genkey -v -keystore android/app/jhori_keystore.jks -alias jhorikey -keyalg RSA -keysize 2048 -validity 10000 -storepass jhorialert123 -keypass jhorialert123 -dname "CN=JhoriAlert, OU=Apps, O=JahidGittu, L=Dhaka, S=Dhaka, C=BD"
 
-          # Configure build.gradle with fixed keystore for both debug and release
-          node -e "
-            const fs = require('fs');
-            const file = 'android/app/build.gradle';
-            let content = fs.readFileSync(file, 'utf8');
-            const signingBlock = \`
+          # Configure build.gradle with fixed keystore for debug builds
+          cat << 'EOF' > update_signing.py
+with open('android/app/build.gradle', 'r') as f:
+    content = f.read()
+
+signing_block = """
     signingConfigs {
         release {
             storeFile file('jhori_keystore.jks')
@@ -719,11 +719,16 @@ jobs:
             keyPassword 'jhorialert123'
         }
     }
-\`;
-            content = content.replace(/android\s*\{/, 'android {\n' + signingBlock);
-            content = content.replace(/buildTypes\s*\{\s*debug\s*\{/, 'buildTypes {\n        debug {\n            signingConfig signingConfigs.release');
-            fs.writeFileSync(file, content);
-          "
+"""
+
+if 'signingConfigs' not in content:
+    content = content.replace('android {', 'android {' + signing_block, 1)
+    content = content.replace('buildTypes {', 'buildTypes {\n        debug {\n            signingConfig signingConfigs.release\n        }', 1)
+
+with open('android/app/build.gradle', 'w') as f:
+    f.write(content)
+EOF
+          python update_signing.py
 
           # Build APK
           cd android
