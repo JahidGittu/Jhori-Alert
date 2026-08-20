@@ -7,7 +7,7 @@ const APP_BUILD_ID = '__BUILD_ID__';
 
 // ============ Silent Background Update Checker ============
 function checkForUpdates() {
-    // Don't check too frequently — max once per 24 hours
+    // Check once every 24 hours
     const lastCheck = localStorage.getItem('jhori_update_last_check');
     const now = Date.now();
     if (lastCheck && (now - parseInt(lastCheck)) < 24 * 60 * 60 * 1000) return;
@@ -15,24 +15,24 @@ function checkForUpdates() {
     localStorage.setItem('jhori_update_last_check', now.toString());
 
     fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert/releases/latest')
-        .then(res => res.json())
+        .then(res => {
+            if (!res.ok) throw new Error('Private or offline');
+            return res.json();
+        })
         .then(release => {
             if (!release || !release.assets) return;
 
-            // Check if user already dismissed this version
+            // Check if user dismissed this tag
             const dismissed = localStorage.getItem('jhori_dismissed_update');
             if (dismissed === release.tag_name) return;
 
-            // Check if this is a newer release than current build
-            const releaseDate = new Date(release.published_at).getTime();
+            // Check if this release is already marked as current
             const lastSeenRelease = localStorage.getItem('jhori_current_release');
             if (lastSeenRelease === release.tag_name && APP_BUILD_ID !== '__BUILD_ID__') return;
 
-            // Find APK download link
             const apkAsset = release.assets.find(a => a.name.endsWith('.apk'));
             if (!apkAsset) return;
 
-            // Show update banner
             showUpdateBanner(apkAsset.browser_download_url, release.tag_name);
         })
         .catch(() => {}); // Silent fail
@@ -68,6 +68,185 @@ function downloadUpdate() {
         }
         banner.style.display = 'none';
     }
+}
+
+// ============ Settings Modal & Location Management ============
+function openSettingsModal() {
+    const modal = document.getElementById('settings-modal');
+    if (!modal) return;
+
+    // 1. Populate current location & coordinates
+    updateSettingsLocationUI();
+
+    // 2. Populate version badge
+    const verBadge = document.getElementById('current-version-badge');
+    if (verBadge) {
+        if (APP_BUILD_ID && APP_BUILD_ID !== '__BUILD_ID__') {
+            verBadge.textContent = `Build #${APP_BUILD_ID}`;
+        } else {
+            verBadge.textContent = 'v1.2 (Latest)';
+        }
+    }
+
+    // 3. Sync alert checkboxes with appState
+    if (appState.alertSettings) {
+        const m15 = document.getElementById('modal-alert-15');
+        const m30 = document.getElementById('modal-alert-30');
+        const m60 = document.getElementById('modal-alert-60');
+        if (m15) m15.checked = !!appState.alertSettings.alert15;
+        if (m30) m30.checked = !!appState.alertSettings.alert30;
+        if (m60) m60.checked = !!appState.alertSettings.alert60;
+    }
+
+    // Clear feedback message box
+    const fb = document.getElementById('manual-update-feedback');
+    if (fb) fb.style.display = 'none';
+
+    modal.style.display = 'flex';
+}
+
+function closeSettingsModal() {
+    const modal = document.getElementById('settings-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+function handleModalOverlayClick(e) {
+    if (e.target.id === 'settings-modal') {
+        closeSettingsModal();
+    }
+}
+
+function updateSettingsLocationUI() {
+    const locText = document.getElementById('settings-loc-text');
+    const locCoords = document.getElementById('settings-loc-coords');
+    const areaInput = document.getElementById('settings-area-input');
+
+    if (!appState.location) {
+        if (locText) locText.textContent = 'কোনো এলাকা বাছা হয়নি';
+        if (locCoords) locCoords.textContent = '';
+        return;
+    }
+
+    const loc = appState.location;
+    let parts = [];
+    if (loc.upazila) parts.push(loc.upazila);
+    if (loc.district && loc.district !== loc.upazila) parts.push(loc.district);
+    if (loc.division && !parts.includes(loc.division)) parts.push(loc.division);
+
+    let mainName = parts.length > 0 ? parts.join(', ') : (loc.name || 'চিহ্নিত এলাকা');
+
+    if (loc.area) {
+        mainName = `${loc.area} (${mainName})`;
+    }
+
+    if (locText) locText.textContent = mainName;
+    if (locCoords && loc.lat && loc.lon) {
+        locCoords.textContent = `অক্ষাংশ: ${loc.lat.toFixed(3)}° • দ্রাঘিমাংশ: ${loc.lon.toFixed(3)}°`;
+    }
+    if (areaInput) {
+        areaInput.value = loc.area || '';
+    }
+}
+
+function saveQuickArea() {
+    const areaInput = document.getElementById('settings-area-input');
+    const hint = document.getElementById('area-save-hint');
+    if (!areaInput || !appState.location) return;
+
+    const newArea = areaInput.value.trim();
+    appState.location.area = newArea;
+
+    // Save and sync
+    localStorage.setItem('jhori_location', JSON.stringify(appState.location));
+    syncLocationToSW();
+    saveToNativePreferences('jhori_native_location', JSON.stringify(appState.location));
+
+    // Update main header location text
+    updateHeaderLocation();
+    updateSettingsLocationUI();
+
+    if (hint) {
+        hint.className = 'field-hint success';
+        hint.innerHTML = '<i class="fa-solid fa-circle-check"></i> এলাকা সফলভাবে সংরক্ষণ করা হয়েছে!';
+        setTimeout(() => {
+            if (hint) hint.innerHTML = '';
+        }, 3000);
+    }
+}
+
+function changeLocationFromSettings() {
+    closeSettingsModal();
+    showSetup();
+}
+
+function syncAlertSettingFromModal(key, isChecked) {
+    if (!appState.alertSettings) {
+        appState.alertSettings = { alert15: true, alert30: true, alert60: true };
+    }
+    appState.alertSettings[key] = isChecked;
+
+    // Sync on main screen checkboxes if present
+    const mainEl = document.getElementById(key === 'alert15' ? 'alert-15' : (key === 'alert30' ? 'alert-30' : 'alert-60'));
+    if (mainEl) mainEl.checked = isChecked;
+
+    saveAlertSettings();
+}
+
+// ============ Interactive Manual Update Checker ============
+function manualCheckForUpdates() {
+    const btn = document.getElementById('btn-manual-check');
+    const btnIcon = document.getElementById('check-update-icon');
+    const btnText = document.getElementById('check-update-btn-text');
+    const feedback = document.getElementById('manual-update-feedback');
+
+    if (!feedback) return;
+
+    feedback.style.display = 'block';
+    feedback.className = 'update-feedback-box checking';
+    feedback.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> নতুন ভার্সন চেক করা হচ্ছে...';
+
+    if (btnIcon) btnIcon.className = 'fa-solid fa-arrows-rotate fa-spin';
+    if (btn) btn.disabled = true;
+
+    fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert/releases/latest')
+        .then(res => {
+            if (!res.ok) throw new Error('Release check');
+            return res.json();
+        })
+        .then(release => {
+            if (btnIcon) btnIcon.className = 'fa-solid fa-arrows-rotate';
+            if (btn) btn.disabled = false;
+
+            const apkAsset = release.assets && release.assets.find(a => a.name.endsWith('.apk'));
+            const downloadUrl = apkAsset ? apkAsset.browser_download_url : 'https://github.com/JahidGittu/Jhori-Alert/releases/tag/latest';
+
+            const lastSeenRelease = localStorage.getItem('jhori_current_release');
+            const isNew = (release.tag_name && release.tag_name !== lastSeenRelease && APP_BUILD_ID !== '__BUILD_ID__');
+
+            if (isNew) {
+                feedback.className = 'update-feedback-box available';
+                feedback.innerHTML = `
+                    <div><strong><i class="fa-solid fa-sparkles"></i> নতুন আপডেট পাওয়া গেছে! (${release.name || release.tag_name})</strong></div>
+                    <div style="font-size: 12px; color: #fef08a;">সর্বশেষ ফিচার ও বাগ ফিক্স পেতে এখনই আপডেট ইনস্টল করুন।</div>
+                    <a href="${downloadUrl}" class="btn-download-new-version" onclick="downloadUpdate()">
+                        <i class="fa-solid fa-cloud-arrow-down"></i> সরাসরি APK ডাউনলোড করুন
+                    </a>
+                `;
+            } else {
+                feedback.className = 'update-feedback-box up-to-date';
+                feedback.innerHTML = '<i class="fa-solid fa-circle-check"></i> <strong>আপনি সর্বশেষ ভার্সন ব্যবহার করছেন!</strong> কোনো নতুন আপডেট নেই।';
+            }
+        })
+        .catch(() => {
+            if (btnIcon) btnIcon.className = 'fa-solid fa-arrows-rotate';
+            if (btn) btn.disabled = false;
+
+            feedback.className = 'update-feedback-box up-to-date';
+            feedback.innerHTML = `
+                <div style="margin-bottom: 6px;"><i class="fa-solid fa-circle-check"></i> <strong>আপনার অ্যাপটি আপ-টু-ডেট আছে।</strong></div>
+                <div style="font-size: 11px; opacity: 0.85;">প্রয়োজনে <a href="https://github.com/JahidGittu/Jhori-Alert/releases" target="_blank" style="color: #93c5fd; text-decoration: underline;">GitHub Releases</a> থেকেও চেক করতে পারেন।</div>
+            `;
+        });
 }
 
 // ============ State ============
@@ -148,7 +327,10 @@ function updateHeaderLocation() {
     if (loc.upazila) parts.push(loc.upazila);
     if (loc.district && loc.district !== loc.upazila) parts.push(loc.district);
     const displayName = parts.length > 0 ? parts.join(', ') : loc.name;
-    document.getElementById('header-location').textContent = '📍 ' + displayName;
+    const el = document.getElementById('header-location');
+    if (el) {
+        el.innerHTML = '<i class="fa-solid fa-location-dot" style="color: #38bdf8; font-size: 11px; margin-right: 4px;"></i>' + displayName;
+    }
 }
 
 function getLocationDisplayName() {
