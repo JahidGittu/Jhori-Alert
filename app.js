@@ -7,10 +7,10 @@ const APP_BUILD_ID = '__BUILD_ID__';
 
 // ============ Silent Background Update Checker ============
 function checkForUpdates() {
-    // Don't check too frequently — max once per 6 hours
+    // Don't check too frequently — max once per 24 hours
     const lastCheck = localStorage.getItem('jhori_update_last_check');
     const now = Date.now();
-    if (lastCheck && (now - parseInt(lastCheck)) < 6 * 60 * 60 * 1000) return;
+    if (lastCheck && (now - parseInt(lastCheck)) < 24 * 60 * 60 * 1000) return;
 
     localStorage.setItem('jhori_update_last_check', now.toString());
 
