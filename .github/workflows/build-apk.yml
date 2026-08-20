@@ -37,6 +37,11 @@ jobs:
           mkdir -p dist
           cp index.html style.css app.js data.js manifest.json sw.js dist/ || true
           cp icon.jpg dist/icon.jpg || true
+          
+          # Inject build ID (commit SHA) into app.js for update checker
+          BUILD_SHA=$(git rev-parse --short HEAD)
+          sed -i "s/__BUILD_ID__/$BUILD_SHA/g" dist/app.js
+          echo "Build ID injected: $BUILD_SHA"
 
           # Initialize npm and install Capacitor + native plugins
           npm init -y

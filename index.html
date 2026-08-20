@@ -16,6 +16,18 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <!-- Hidden Update Banner (shows only when new version available) -->
+    <div id="update-banner" class="update-banner" style="display:none;">
+        <div class="update-banner-content">
+            <span class="update-icon">🆕</span>
+            <span class="update-text">নতুন আপডেট পাওয়া গেছে!</span>
+        </div>
+        <div class="update-actions">
+            <a id="update-download-link" href="#" class="update-btn update-btn-download" onclick="downloadUpdate()">⬇️ আপডেট করুন</a>
+            <button class="update-btn update-btn-dismiss" onclick="dismissUpdate()">✕</button>
+        </div>
+    </div>
+
     <!-- ============ Loading Screen ============ -->
     <div id="loading-screen" class="screen active">
         <div class="loading-content">

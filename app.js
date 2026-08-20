@@ -2,6 +2,74 @@
 // ঝড়ি এলার্ট - মূল অ্যাপ্লিকেশন লজিক (Fixed)
 // ============================================
 
+// App version — GitHub Actions workflow replaces this with actual commit SHA
+const APP_BUILD_ID = '__BUILD_ID__';
+
+// ============ Silent Background Update Checker ============
+function checkForUpdates() {
+    // Don't check too frequently — max once per 6 hours
+    const lastCheck = localStorage.getItem('jhori_update_last_check');
+    const now = Date.now();
+    if (lastCheck && (now - parseInt(lastCheck)) < 6 * 60 * 60 * 1000) return;
+
+    localStorage.setItem('jhori_update_last_check', now.toString());
+
+    fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert/releases/latest')
+        .then(res => res.json())
+        .then(release => {
+            if (!release || !release.assets) return;
+
+            // Check if user already dismissed this version
+            const dismissed = localStorage.getItem('jhori_dismissed_update');
+            if (dismissed === release.tag_name) return;
+
+            // Check if this is a newer release than current build
+            const releaseDate = new Date(release.published_at).getTime();
+            const lastSeenRelease = localStorage.getItem('jhori_current_release');
+            if (lastSeenRelease === release.tag_name && APP_BUILD_ID !== '__BUILD_ID__') return;
+
+            // Find APK download link
+            const apkAsset = release.assets.find(a => a.name.endsWith('.apk'));
+            if (!apkAsset) return;
+
+            // Show update banner
+            showUpdateBanner(apkAsset.browser_download_url, release.tag_name);
+        })
+        .catch(() => {}); // Silent fail
+}
+
+function showUpdateBanner(downloadUrl, version) {
+    const banner = document.getElementById('update-banner');
+    if (!banner) return;
+
+    const link = document.getElementById('update-download-link');
+    if (link) link.href = downloadUrl;
+
+    banner.style.display = 'flex';
+    banner.dataset.version = version;
+}
+
+function dismissUpdate() {
+    const banner = document.getElementById('update-banner');
+    if (banner) {
+        const version = banner.dataset.version;
+        if (version) localStorage.setItem('jhori_dismissed_update', version);
+        banner.style.display = 'none';
+    }
+}
+
+function downloadUpdate() {
+    const banner = document.getElementById('update-banner');
+    if (banner) {
+        const version = banner.dataset.version;
+        if (version) {
+            localStorage.setItem('jhori_current_release', version);
+            localStorage.setItem('jhori_dismissed_update', version);
+        }
+        banner.style.display = 'none';
+    }
+}
+
 // ============ State ============
 let appState = {
     location: null,
@@ -38,6 +106,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     loadAlertSettings();
     checkNotificationSupport();
+    
+    // Silent background update check
+    setTimeout(checkForUpdates, 3000); // Check after 3s delay so UI loads first
 
     const saved = localStorage.getItem('jhori_location');
     if (saved) {
