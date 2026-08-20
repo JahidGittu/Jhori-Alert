@@ -150,7 +150,7 @@
             </div>
 
             <div class="dashboard-grid">
-                <!-- Left Column: Current Weather, Hourly Forecast & Audio -->
+                <!-- Left Column: Current Weather, Rain Meter & Hourly Forecast -->
                 <div class="dashboard-col left-col">
                     <!-- ===== Section 1: Current Weather ===== -->
                     <div class="weather-card current-weather-card">
@@ -181,6 +181,18 @@
                         </div>
                     </div>
 
+                    <!-- ===== Section 4: Rain Probability Meter ===== -->
+                    <div class="weather-card rain-meter-card">
+                        <div class="card-label"><i class="fa-solid fa-chart-column" style="color: #38bdf8; margin-right: 6px;"></i> বৃষ্টির সম্ভাবনা</div>
+                        <div class="rain-meter-container">
+                            <div class="rain-meter">
+                                <div class="rain-meter-fill" id="rain-meter-fill" style="width: 0%"></div>
+                            </div>
+                            <div class="rain-meter-value" id="rain-meter-value">-%</div>
+                        </div>
+                        <p class="rain-meter-text" id="rain-meter-text">ডেটা লোড হচ্ছে...</p>
+                    </div>
+
                     <!-- ===== Section 3: Hourly Forecast ===== -->
                     <div class="weather-card forecast-card">
                         <div class="card-label"><i class="fa-solid fa-clock" style="color: #60a5fa; margin-right: 6px;"></i> ঘন্টায় ঘন্টায় আবহাওয়া</div>
@@ -188,7 +200,7 @@
                     </div>
                 </div>
 
-                <!-- Right Column: Rain Timeline & Meter -->
+                <!-- Right Column: Rain Timeline & Forecast Breakdown -->
                 <div class="dashboard-col right-col">
                     <!-- ===== Section 2: Rain Forecast Timeline ===== -->
                     <div class="weather-card rain-forecast-card">
@@ -210,18 +222,6 @@
                             <div class="legend-item"><span class="legend-dot medium"></span> মাঝারি সম্ভাবনা</div>
                             <div class="legend-item"><span class="legend-dot high"></span> বেশি সম্ভাবনা</div>
                         </div>
-                    </div>
-
-                    <!-- ===== Section 4: Rain Probability Meter ===== -->
-                    <div class="weather-card rain-meter-card">
-                        <div class="card-label"><i class="fa-solid fa-chart-column" style="color: #38bdf8; margin-right: 6px;"></i> বৃষ্টির সম্ভাবনা</div>
-                        <div class="rain-meter-container">
-                            <div class="rain-meter">
-                                <div class="rain-meter-fill" id="rain-meter-fill" style="width: 0%"></div>
-                            </div>
-                            <div class="rain-meter-value" id="rain-meter-value">-%</div>
-                        </div>
-                        <p class="rain-meter-text" id="rain-meter-text">ডেটা লোড হচ্ছে...</p>
                     </div>
                 </div>
             </div>

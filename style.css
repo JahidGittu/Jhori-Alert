@@ -2290,39 +2290,48 @@ body {
     }
 
     .main-header {
-        padding: 10px 0;
+        padding: 8px 0;
         background: rgba(10, 15, 29, 0.9);
         width: 100%;
     }
 
     .main-header-inner {
         max-width: 100%;
-        padding: 0 28px;
+        padding: 0 24px;
+    }
+
+    .header-title {
+        font-size: 16px;
     }
 
     .header-location {
         max-width: 450px;
-        font-size: 13px;
+        font-size: 12px;
+    }
+
+    .header-update-badge {
+        font-size: 11px;
+        padding: 5px 10px;
     }
 
     /* Main Full-Width 2-Column Dashboard Grid */
     .main-content {
         max-width: 100%;
-        padding: 16px 28px 36px;
-        gap: 16px;
+        padding: 14px 24px 32px;
+        gap: 14px;
     }
 
     #alert-banner {
         width: 100%;
         margin-bottom: 0;
-        padding: 14px 18px;
+        padding: 12px 16px;
         box-shadow: 0 10px 30px -10px rgba(239, 68, 68, 0.25);
     }
 
     .dashboard-grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 20px;
+        gap: 16px;
         align-items: start;
         width: 100%;
     }
@@ -2330,14 +2339,19 @@ body {
     .dashboard-col {
         display: flex;
         flex-direction: column;
-        gap: 16px;
+        gap: 12px;
         width: 100%;
     }
 
-    /* Compact Widget Cards that Fit Inside Viewport */
+    .card-label {
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    /* 1. Current Weather Card (Compact & Refined) */
     .current-weather-card {
-        padding: 18px 22px;
-        border-radius: 20px;
+        padding: 14px 18px;
+        border-radius: 16px;
         background: linear-gradient(145deg, rgba(17, 24, 39, 0.85) 0%, rgba(30, 41, 59, 0.6) 100%);
         box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
         border: 1px solid rgba(255, 255, 255, 0.08);
@@ -2350,36 +2364,36 @@ body {
     }
 
     .current-weather-main {
-        gap: 18px;
-        margin: 10px 0 14px;
+        gap: 14px;
+        margin: 6px 0 10px;
     }
 
     .weather-icon-large {
-        font-size: 56px;
+        font-size: 46px;
     }
 
     .temp-large {
-        font-size: 54px;
+        font-size: 44px;
         line-height: 1;
     }
 
     .weather-desc {
-        font-size: 17px;
+        font-size: 14px;
     }
 
     .weather-details {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 8px;
-        margin-top: 12px;
-        padding-top: 12px;
+        margin-top: 8px;
+        padding-top: 8px;
     }
 
     .detail-item {
         background: rgba(255, 255, 255, 0.03);
         border: 1px solid rgba(255, 255, 255, 0.05);
-        padding: 10px 8px;
-        border-radius: 14px;
+        padding: 8px 6px;
+        border-radius: 12px;
     }
 
     .detail-label {
@@ -2387,24 +2401,69 @@ body {
     }
 
     .detail-value {
-        font-size: 13px;
+        font-size: 12px;
     }
 
-    .forecast-card {
-        padding: 18px 20px;
-        border-radius: 18px;
+    /* 2. Rain Probability Meter Card (Compact in Left Column) */
+    .rain-meter-card {
+        padding: 12px 18px;
+        border-radius: 16px;
         border: 1px solid rgba(255, 255, 255, 0.08);
     }
 
-    .hour-item {
-        min-width: 68px;
-        padding: 10px 6px;
-        border-radius: 12px;
+    .rain-meter-container {
+        gap: 12px;
+        margin-top: 4px;
     }
 
+    .rain-meter {
+        height: 10px;
+    }
+
+    .rain-meter-value {
+        font-size: 16px;
+        font-weight: 700;
+    }
+
+    .rain-meter-text {
+        font-size: 12px;
+        margin-top: 2px;
+    }
+
+    /* 3. Hourly Forecast Card */
+    .forecast-card {
+        padding: 14px 18px;
+        border-radius: 16px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .hourly-forecast {
+        gap: 6px;
+        padding: 4px 0 2px;
+    }
+
+    .hour-item {
+        min-width: 58px;
+        padding: 8px 4px;
+        border-radius: 10px;
+    }
+
+    .hour-time {
+        font-size: 11px;
+    }
+
+    .hour-temp {
+        font-size: 13px;
+    }
+
+    .hour-pop {
+        font-size: 10px;
+    }
+
+    /* 4. Rain Forecast Timeline Card (Balanced Height on Right) */
     .rain-forecast-card {
-        padding: 18px 22px;
-        border-radius: 20px;
+        padding: 16px 20px;
+        border-radius: 16px;
         border: 1px solid rgba(255, 255, 255, 0.08);
         background: linear-gradient(145deg, rgba(17, 24, 39, 0.85) 0%, rgba(15, 23, 42, 0.75) 100%);
         box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
@@ -2416,15 +2475,45 @@ body {
         box-shadow: 0 16px 44px -12px rgba(96, 165, 250, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.15);
     }
 
+    .forecast-summary-text {
+        font-size: 12px;
+        line-height: 1.4;
+    }
+
+    .segment-card {
+        padding: 8px 12px;
+        margin-bottom: 6px;
+    }
+
+    .segment-title {
+        font-size: 12px;
+    }
+
+    .segment-desc {
+        font-size: 11px;
+        line-height: 1.35;
+    }
+
     .rain-timeline {
-        max-height: 240px;
+        max-height: 310px;
         padding-right: 6px;
     }
 
-    .rain-meter-card {
-        padding: 18px 20px;
-        border-radius: 18px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
+    .timeline-item {
+        padding: 6px 10px;
+        font-size: 11px;
+    }
+
+    .timeline-hour {
+        font-size: 11px;
+    }
+
+    .timeline-precip {
+        font-size: 10px;
+    }
+
+    .timeline-prob-val {
+        font-size: 11px;
     }
 
     .setup-container {
