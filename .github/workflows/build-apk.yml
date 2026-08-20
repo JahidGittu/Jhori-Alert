@@ -712,33 +712,36 @@ jobs:
           fi
 
           # Patch android/app/build.gradle with permanent signing config
-          node -e "
-            const fs = require('fs');
-            const file = 'android/app/build.gradle';
-            let content = fs.readFileSync(file, 'utf8');
+          cat > patch_gradle.js << 'EOF'
+          const fs = require('fs');
+          const file = 'android/app/build.gradle';
+          let content = fs.readFileSync(file, 'utf8');
 
-            const signingBlock = \`
-    signingConfigs {
-        release {
-            storeFile file('jhori-release.keystore')
-            storePassword 'jhorialert2026'
-            keyAlias 'jhorialert'
-            keyPassword 'jhorialert2026'
-        }
-    }
-\`;
+          const signingBlock = [
+            '    signingConfigs {',
+            '        release {',
+            '            storeFile file("jhori-release.keystore")',
+            '            storePassword "jhorialert2026"',
+            '            keyAlias "jhorialert"',
+            '            keyPassword "jhorialert2026"',
+            '        }',
+            '    }'
+          ].join('\n');
 
-            if (!content.includes('signingConfigs {')) {
-              content = content.replace('buildTypes {', signingBlock + '\n    buildTypes {');
-            }
+          if (!content.includes('signingConfigs {')) {
+            content = content.replace('buildTypes {', signingBlock + '\n    buildTypes {');
+          }
 
-            content = content.replace(/buildTypes\s*\{[\s\S]*?release\s*\{/, (m) => {
-              return m + '\n            signingConfig signingConfigs.release';
-            });
+          content = content.replace(/buildTypes\s*\{[\s\S]*?release\s*\{/, (m) => {
+            return m + '\n            signingConfig signingConfigs.release';
+          });
 
-            fs.writeFileSync(file, content);
-            console.log('✅ Injected permanent signingConfigs into android/app/build.gradle');
-          "
+          fs.writeFileSync(file, content);
+          console.log('✅ Injected permanent signingConfigs into android/app/build.gradle');
+          EOF
+
+          node patch_gradle.js
+          rm -f patch_gradle.js
 
           # Build signed APK
           cd android
