@@ -36,6 +36,7 @@ jobs:
           # Copy web assets to dist/
           mkdir -p dist
           cp index.html style.css app.js data.js manifest.json sw.js dist/ || true
+          cp icon.jpg dist/icon.jpg || true
 
           # Initialize npm and install Capacitor + native plugins
           npm init -y
@@ -614,6 +615,62 @@ jobs:
 
           echo "✅ AndroidManifest.xml configured"
           cat "$MANIFEST"
+
+      - name: Process App Icon
+        run: |
+          # Install ImageMagick for icon resizing
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
+
+          RES_DIR="android/app/src/main/res"
+
+          # Create mipmap directories
+          mkdir -p "$RES_DIR/mipmap-mdpi"
+          mkdir -p "$RES_DIR/mipmap-hdpi"
+          mkdir -p "$RES_DIR/mipmap-xhdpi"
+          mkdir -p "$RES_DIR/mipmap-xxhdpi"
+          mkdir -p "$RES_DIR/mipmap-xxxhdpi"
+
+          # Resize icon to all Android mipmap sizes
+          convert icon.jpg -resize 48x48   "$RES_DIR/mipmap-mdpi/ic_launcher.png"
+          convert icon.jpg -resize 48x48   "$RES_DIR/mipmap-mdpi/ic_launcher_round.png"
+          convert icon.jpg -resize 72x72   "$RES_DIR/mipmap-hdpi/ic_launcher.png"
+          convert icon.jpg -resize 72x72   "$RES_DIR/mipmap-hdpi/ic_launcher_round.png"
+          convert icon.jpg -resize 96x96   "$RES_DIR/mipmap-xhdpi/ic_launcher.png"
+          convert icon.jpg -resize 96x96   "$RES_DIR/mipmap-xhdpi/ic_launcher_round.png"
+          convert icon.jpg -resize 144x144 "$RES_DIR/mipmap-xxhdpi/ic_launcher.png"
+          convert icon.jpg -resize 144x144 "$RES_DIR/mipmap-xxhdpi/ic_launcher_round.png"
+          convert icon.jpg -resize 192x192 "$RES_DIR/mipmap-xxxhdpi/ic_launcher.png"
+          convert icon.jpg -resize 192x192 "$RES_DIR/mipmap-xxxhdpi/ic_launcher_round.png"
+
+          # Also create foreground for adaptive icons
+          mkdir -p "$RES_DIR/mipmap-anydpi-v26"
+          cat > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" << 'XMLEOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          XMLEOF
+
+          cp "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
+
+          # Create foreground icons (slightly larger for adaptive padding)
+          convert icon.jpg -resize 108x108 "$RES_DIR/mipmap-mdpi/ic_launcher_foreground.png"
+          convert icon.jpg -resize 162x162 "$RES_DIR/mipmap-hdpi/ic_launcher_foreground.png"
+          convert icon.jpg -resize 216x216 "$RES_DIR/mipmap-xhdpi/ic_launcher_foreground.png"
+          convert icon.jpg -resize 324x324 "$RES_DIR/mipmap-xxhdpi/ic_launcher_foreground.png"
+          convert icon.jpg -resize 432x432 "$RES_DIR/mipmap-xxxhdpi/ic_launcher_foreground.png"
+
+          # Create background color resource
+          mkdir -p "$RES_DIR/values"
+          cat >> "$RES_DIR/values/colors.xml" << 'XMLEOF' || true
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#1a1a3e</color>
+          </resources>
+          XMLEOF
+
+          echo "✅ App icons processed for all Android densities"
 
       - name: Sync & Build
         run: |
