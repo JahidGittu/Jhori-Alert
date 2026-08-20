@@ -706,16 +706,29 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     margin-bottom: 16px;
+    width: 100%;
+    flex-wrap: nowrap;
 }
 
 .card-label-row .card-label {
     margin-bottom: 0;
-}
-
-.btn-listen-hero {
     display: inline-flex;
     align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+    flex-shrink: 1;
+}
+
+.btn-listen-hero,
+.btn-speak-forecast {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     gap: 6px;
     background: linear-gradient(135deg, rgba(59, 130, 246, 0.18), rgba(139, 92, 246, 0.18));
     border: 1px solid rgba(96, 165, 250, 0.35);
@@ -728,20 +741,26 @@ body {
     cursor: pointer;
     box-shadow: 0 2px 10px rgba(59, 130, 246, 0.15);
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    flex-shrink: 0;
+    white-space: nowrap;
+    margin-left: auto;
 }
 
-.btn-listen-hero:hover {
+.btn-listen-hero:hover,
+.btn-speak-forecast:hover {
     background: linear-gradient(135deg, rgba(59, 130, 246, 0.35), rgba(139, 92, 246, 0.35));
     color: #ffffff;
     border-color: rgba(96, 165, 250, 0.6);
     transform: translateY(-1px);
 }
 
-.btn-listen-hero:active {
+.btn-listen-hero:active,
+.btn-speak-forecast:active {
     transform: translateY(0) scale(0.96);
 }
 
-.btn-listen-hero.speaking {
+.btn-listen-hero.speaking,
+.btn-speak-forecast.speaking {
     background: linear-gradient(135deg, #2563eb, #7c3aed);
     color: #fff;
     animation: speakPulse 0.8s ease-in-out infinite;
@@ -2277,13 +2296,34 @@ body {
         width: 100%;
     }
 
-    .card-label {
-        font-size: 14px;
+    .card-label-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 12px;
+        flex-wrap: nowrap;
+        width: 100%;
     }
 
-    .btn-listen-hero {
+    .card-label-row .card-label {
+        font-size: 13px;
+        margin-bottom: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+        flex-shrink: 1;
+    }
+
+    .btn-listen-hero,
+    .btn-speak-forecast {
         padding: 4px 10px;
         font-size: 11px;
+        gap: 4px;
+        flex-shrink: 0;
+        white-space: nowrap;
+        margin-left: auto;
     }
 }
 
