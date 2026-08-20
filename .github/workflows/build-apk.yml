@@ -661,9 +661,11 @@ jobs:
           convert icon.jpg -resize 324x324 "$RES_DIR/mipmap-xxhdpi/ic_launcher_foreground.png"
           convert icon.jpg -resize 432x432 "$RES_DIR/mipmap-xxxhdpi/ic_launcher_foreground.png"
 
-          # Create background color resource
-          mkdir -p "$RES_DIR/values"
-          cat >> "$RES_DIR/values/colors.xml" << 'XMLEOF' || true
+          # Remove Capacitor's default background color file to avoid duplicates
+          rm -f "$RES_DIR/values/ic_launcher_background.xml"
+
+          # Write background color resource (overwrite, not append)
+          cat > "$RES_DIR/values/colors.xml" << 'XMLEOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <color name="ic_launcher_background">#1a1a3e</color>
