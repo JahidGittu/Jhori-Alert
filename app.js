@@ -988,23 +988,13 @@ function speakBangla(text) {
 
     console.log('TTS: Speaking text:', text.substring(0, 60) + '...');
 
-    // If SpeechSynthesis is available and has Bengali voice, use it for zero-latency playback
+    // 1. Primary: Native SpeechSynthesis (Fastest, works natively on 100% of Android & PC browsers)
     if ('speechSynthesis' in window) {
-        window.speechSynthesis.resume();
-        if (cachedVoices.length === 0) cachedVoices = window.speechSynthesis.getVoices();
-        const bnVoice = cachedVoices.find(v =>
-            v.lang === 'bn-BD' || v.lang === 'bn-IN' || v.lang.startsWith('bn') ||
-            v.name.toLowerCase().includes('bengali') || v.name.toLowerCase().includes('bangla')
-        );
-
-        if (bnVoice) {
-            console.log('TTS: Using native Bengali voice:', bnVoice.name);
-            browserSpeak(text);
-            return;
-        }
+        browserSpeak(text);
+        return;
     }
 
-    // High-quality Google TTS playback with fast sentence chunks
+    // 2. Fallback: Google TTS
     tryGoogleTTS(text);
 }
 
@@ -1048,83 +1038,6 @@ function splitTextForTTS(text, maxLen) {
     return finalChunks;
 }
 
-function tryGoogleTTS(text) {
-    const chunks = splitTextForTTS(text, 120);
-    appState.audioQueue = chunks;
-    updateSpeakingUI(true);
-    playGoogleChunk(0);
-}
-
-function playGoogleChunk(index) {
-    if (index >= appState.audioQueue.length) {
-        appState.isSpeaking = false;
-        updateSpeakingUI(false);
-        appState.audioQueue = [];
-        appState.currentAudio = null;
-        return;
-    }
-
-    appState.isSpeaking = true;
-    const text = appState.audioQueue[index];
-    const encoded = encodeURIComponent(text);
-    const tl = text.length;
-
-    const urls = [
-        `https://translate.google.com/translate_tts?ie=UTF-8&tl=bn&client=tw-ob&q=${encoded}&total=1&idx=0&textlen=${tl}`,
-        `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=bn&client=gtx&q=${encoded}&total=1&idx=0&textlen=${tl}`
-    ];
-
-    tryAudioUrl(urls, 0, index);
-}
-
-function tryAudioUrl(urls, urlIndex, chunkIndex) {
-    if (urlIndex >= urls.length) {
-        console.warn('Google TTS failed, falling back to browser SpeechSynthesis');
-        const remainingText = appState.audioQueue.slice(chunkIndex).join(' ');
-        browserSpeak(remainingText);
-        return;
-    }
-
-    const audio = new Audio();
-    audio.src = urls[urlIndex];
-    audio.volume = 1.0;
-    appState.currentAudio = audio;
-
-    let settled = false;
-    const timeout = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        audio.pause();
-        audio.src = '';
-        tryAudioUrl(urls, urlIndex + 1, chunkIndex);
-    }, 3000);
-
-    audio.oncanplaythrough = () => {
-        clearTimeout(timeout);
-    };
-
-    audio.onended = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        playGoogleChunk(chunkIndex + 1);
-    };
-
-    audio.onerror = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        tryAudioUrl(urls, urlIndex + 1, chunkIndex);
-    };
-
-    audio.play().catch(() => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timeout);
-        tryAudioUrl(urls, urlIndex + 1, chunkIndex);
-    });
-}
-
 function browserSpeak(text) {
     if (!('speechSynthesis' in window)) {
         tryGoogleTTS(text);
@@ -1138,22 +1051,29 @@ function browserSpeak(text) {
     updateSpeakingUI(true);
     appState.isSpeaking = true;
 
-    const chunks = splitTextForTTS(text, 120);
+    const chunks = splitTextForTTS(text, 100);
     browserSpeakChunk(chunks, 0);
 }
 
 function browserSpeakChunk(chunks, index) {
-    if (index >= chunks.length) {
+    if (index >= chunks.length || !appState.isSpeaking) {
         appState.isSpeaking = false;
         updateSpeakingUI(false);
         window.activeUtterance = null;
         return;
     }
 
-    const utterance = new SpeechSynthesisUtterance(chunks[index]);
-    window.activeUtterance = utterance; // Prevent garbage collection in mobile Chrome
+    const chunkText = chunks[index].trim();
+    if (!chunkText) {
+        browserSpeakChunk(chunks, index + 1);
+        return;
+    }
+
+    const utterance = new SpeechSynthesisUtterance(chunkText);
+    window.activeUtterance = utterance; // Prevent Garbage Collection in Chrome/Android
 
     if (cachedVoices.length === 0) cachedVoices = window.speechSynthesis.getVoices();
+
     const bnVoice = cachedVoices.find(v => v.lang === 'bn-BD') ||
         cachedVoices.find(v => v.lang === 'bn-IN') ||
         cachedVoices.find(v => v.lang.startsWith('bn')) ||
@@ -1181,22 +1101,104 @@ function browserSpeakChunk(chunks, index) {
 
     utterance.onerror = (e) => {
         console.warn('SpeechSynthesis error:', e.error);
-        if (index === 0) {
+        if (index === 0 && (e.error === 'not-allowed' || e.error === 'language-unavailable' || e.error === 'audio-busy')) {
             tryGoogleTTS(chunks.slice(index).join(' '));
         } else {
-            appState.isSpeaking = false;
-            updateSpeakingUI(false);
-            window.activeUtterance = null;
+            browserSpeakChunk(chunks, index + 1);
         }
     };
 
-    window.speechSynthesis.speak(utterance);
+    try {
+        window.speechSynthesis.speak(utterance);
+    } catch (err) {
+        console.warn('speechSynthesis.speak error:', err);
+        tryGoogleTTS(chunks.slice(index).join(' '));
+    }
+}
+
+function tryGoogleTTS(text) {
+    const chunks = splitTextForTTS(text, 100);
+    appState.audioQueue = chunks;
+    updateSpeakingUI(true);
+    playGoogleChunk(0);
+}
+
+function playGoogleChunk(index) {
+    if (index >= appState.audioQueue.length) {
+        appState.isSpeaking = false;
+        updateSpeakingUI(false);
+        appState.audioQueue = [];
+        appState.currentAudio = null;
+        return;
+    }
+
+    appState.isSpeaking = true;
+    const text = appState.audioQueue[index];
+    const encoded = encodeURIComponent(text);
+    const tl = text.length;
+
+    const urls = [
+        `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=bn&q=${encoded}&total=1&idx=0&textlen=${tl}`,
+        `https://translate.google.com.bd/translate_tts?ie=UTF-8&client=tw-ob&tl=bn&q=${encoded}&total=1&idx=0&textlen=${tl}`,
+        `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=bn&q=${encoded}&total=1&idx=0&textlen=${tl}`
+    ];
+
+    tryAudioUrl(urls, 0, index);
+}
+
+function tryAudioUrl(urls, urlIndex, chunkIndex) {
+    if (urlIndex >= urls.length) {
+        console.warn('Google TTS failed, audio queue ended');
+        appState.isSpeaking = false;
+        updateSpeakingUI(false);
+        return;
+    }
+
+    const audio = new Audio();
+    audio.src = urls[urlIndex];
+    audio.volume = 1.0;
+    appState.currentAudio = audio;
+
+    let settled = false;
+    const timeout = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        audio.pause();
+        audio.src = '';
+        tryAudioUrl(urls, urlIndex + 1, chunkIndex);
+    }, 4000);
+
+    audio.oncanplaythrough = () => {
+        clearTimeout(timeout);
+    };
+
+    audio.onended = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        playGoogleChunk(chunkIndex + 1);
+    };
+
+    audio.onerror = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        tryAudioUrl(urls, urlIndex + 1, chunkIndex);
+    };
+
+    audio.play().catch(() => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        tryAudioUrl(urls, urlIndex + 1, chunkIndex);
+    });
 }
 
 function stopSpeaking() {
     if (appState.currentAudio) {
         appState.currentAudio.pause();
         appState.currentAudio.currentTime = 0;
+        appState.currentAudio.src = '';
         appState.currentAudio = null;
     }
     if ('speechSynthesis' in window) {
