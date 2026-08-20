@@ -1331,16 +1331,19 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             </div>
         `;
 
-        // Natural spoken phrasing
+        // Natural spoken phrasing with exact time range (যেমন: "আজ সকাল ১০টা থেকে দুপুর ১২টা পর্যন্ত")
+        let dayPrefix = seg.isToday ? 'আজ' : 'কাল';
+        let timePhrase = (startStr === endStr) ? `${dayPrefix} ${startStr}` : `${dayPrefix} ${startStr} থেকে ${endStr} পর্যন্ত`;
+
         let spokenSentence = '';
-        if (seg.groupKey === 'today_night' || seg.groupKey === 'today_latenight') {
-            spokenSentence = `আজ রাতে আকাশ মূলত ${cloudState} থাকবে, তাপমাত্রা কমে ${toBanglaNumber(minTemp)} ডিগ্রি হতে পারে এবং ${spokenRain}`;
+        if (seg.groupKey === 'today_night' || seg.groupKey === 'today_latenight' || seg.groupKey === 'tomorrow_night' || seg.groupKey === 'tomorrow_latenight') {
+            spokenSentence = `${timePhrase}, আকাশ মূলত ${cloudState} থাকবে, তাপমাত্রা কমে প্রায় ${toBanglaNumber(minTemp)} ডিগ্রি হতে পারে এবং ${spokenRain}`;
         } else if (seg.groupKey === 'tomorrow_morning' || seg.groupKey === 'today_morning') {
-            spokenSentence = `${seg.title}বেলা আকাশ ${cloudState} থাকবে, তাপমাত্রা বেড়ে ${toBanglaNumber(maxTemp)} ডিগ্রি এবং অনুভূত ${toBanglaNumber(maxFeels)} ডিগ্রি পর্যন্ত হতে পারে। ${spokenRain}`;
+            spokenSentence = `${timePhrase}, আকাশ মূলত ${cloudState} থাকবে, তাপমাত্রা বেড়ে ${toBanglaNumber(maxTemp)} ডিগ্রি (অনুভূত ${toBanglaNumber(maxFeels)} ডিগ্রি) হতে পারে। ${spokenRain}`;
         } else if (seg.groupKey === 'tomorrow_afternoon' || seg.groupKey === 'today_afternoon') {
-            spokenSentence = `${seg.title} গরম ও আর্দ্র আবহাওয়া থাকবে, সর্বোচ্চ তাপমাত্রা ${toBanglaNumber(maxTemp)} ডিগ্রি (অনুভূত ${toBanglaNumber(maxFeels)} ডিগ্রি)। ${spokenRain}`;
+            spokenSentence = `${timePhrase}, আকাশ ${cloudState} থাকবে, সর্বোচ্চ তাপমাত্রা ${toBanglaNumber(maxTemp)} ডিগ্রি এবং ${spokenRain}`;
         } else {
-            spokenSentence = `${seg.title}বেলা আকাশ ${cloudState} থাকবে, তাপমাত্রা প্রায় ${toBanglaNumber(minTemp)} ডিগ্রি এবং ${spokenRain}`;
+            spokenSentence = `${timePhrase}, আকাশ ${cloudState} থাকবে, তাপমাত্রা প্রায় ${toBanglaNumber(minTemp)} ডিগ্রি এবং ${spokenRain}`;
         }
 
         spokenParts.push(spokenSentence);
@@ -1790,10 +1793,15 @@ function updateLastRefresh() {
     document.getElementById('last-update').textContent = 'সর্বশেষ আপডেট: ' + timeStr;
 }
 
-// ============ Periodic Check ============
+// ============ Periodic Check (Every 10 Minutes) ============
 function startPeriodicCheck() {
     if (appState.checkInterval) clearInterval(appState.checkInterval);
-    appState.checkInterval = setInterval(() => fetchWeatherData(), 5 * 60 * 1000);
+    appState.checkInterval = setInterval(() => {
+        if (appState.location) {
+            console.log('⏰ Periodic weather update (10-min interval)...');
+            fetchWeatherData();
+        }
+    }, 10 * 60 * 1000); // 10 minutes
 }
 
 // ============ Auto-sync on load ============

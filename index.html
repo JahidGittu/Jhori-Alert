@@ -142,8 +142,8 @@
             </div>
 
             <div class="dashboard-grid">
-                <!-- Left Column -->
-                <div class="dashboard-col left-col">
+                <!-- Column 1: Now Weather & Audio -->
+                <div class="dashboard-col col-now">
                     <!-- ===== Section 1: Current Weather ===== -->
                     <div class="weather-card current-weather-card">
                         <div class="card-label"><i class="fa-solid fa-cloud-sun-rain" style="color: #60a5fa; margin-right: 6px;"></i> এখন আবহাওয়া</div>
@@ -173,6 +173,64 @@
                         </div>
                     </div>
 
+                    <!-- ===== Section 6: Audio ===== -->
+                    <div class="weather-card audio-card">
+                        <div class="audio-toggle-row">
+                            <div class="audio-info">
+                                <span class="audio-icon"><i class="fa-solid fa-bullhorn" style="color: #60a5fa;"></i></span>
+                                <div>
+                                    <div class="audio-label">অডিও এলার্ট</div>
+                                    <div class="audio-desc" id="audio-status-text">চালু আছে</div>
+                                </div>
+                            </div>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="audio-toggle" checked onchange="toggleAudio()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <button class="btn-test-audio" onclick="testAudio()"><i class="fa-solid fa-volume-high" style="margin-right: 6px;"></i> এখনই শুনুন - পূর্বাভাস শুনুন</button>
+                    </div>
+                </div>
+
+                <!-- Column 2: Rain Forecast Timeline & Meter -->
+                <div class="dashboard-col col-rain">
+                    <!-- ===== Section 2: Rain Forecast Timeline ===== -->
+                    <div class="weather-card rain-forecast-card">
+                        <div class="card-label-row">
+                            <div class="card-label"><i class="fa-solid fa-cloud-showers-heavy" style="color: #60a5fa; margin-right: 6px;"></i> সামনের বৃষ্টির পূর্বাভাস</div>
+                            <button class="btn-speak-forecast" id="btn-speak-forecast" onclick="speakForecast()" title="পূর্বাভাস শুনুন">
+                                <span class="speak-icon"><i class="fa-solid fa-volume-high"></i></span>
+                                <span class="speak-text">শুনুন</span>
+                            </button>
+                        </div>
+                        <div class="forecast-summary" id="forecast-summary">
+                            <p class="forecast-summary-text" id="forecast-summary-text">পূর্বাভাস লোড হচ্ছে...</p>
+                        </div>
+                        <div class="rain-timeline" id="rain-timeline">
+                            <!-- JS fills this -->
+                        </div>
+                        <div class="rain-timeline-legend">
+                            <div class="legend-item"><span class="legend-dot low"></span> কম সম্ভাবনা</div>
+                            <div class="legend-item"><span class="legend-dot medium"></span> মাঝারি সম্ভাবনা</div>
+                            <div class="legend-item"><span class="legend-dot high"></span> বেশি সম্ভাবনা</div>
+                        </div>
+                    </div>
+
+                    <!-- ===== Section 4: Rain Probability Meter ===== -->
+                    <div class="weather-card rain-meter-card">
+                        <div class="card-label"><i class="fa-solid fa-chart-column" style="color: #38bdf8; margin-right: 6px;"></i> বৃষ্টির সম্ভাবনা</div>
+                        <div class="rain-meter-container">
+                            <div class="rain-meter">
+                                <div class="rain-meter-fill" id="rain-meter-fill" style="width: 0%"></div>
+                            </div>
+                            <div class="rain-meter-value" id="rain-meter-value">-%</div>
+                        </div>
+                        <p class="rain-meter-text" id="rain-meter-text">ডেটা লোড হচ্ছে...</p>
+                    </div>
+                </div>
+
+                <!-- Column 3: Hourly Forecast & Alert Settings -->
+                <div class="dashboard-col col-hourly">
                     <!-- ===== Section 3: Hourly Forecast ===== -->
                     <div class="weather-card forecast-card">
                         <div class="card-label"><i class="fa-solid fa-clock" style="color: #60a5fa; margin-right: 6px;"></i> ঘন্টায় ঘন্টায় আবহাওয়া</div>
@@ -182,7 +240,7 @@
                     <!-- ===== Section 5: Alert Settings ===== -->
                     <div class="weather-card alert-settings-card">
                         <div class="card-label"><i class="fa-solid fa-bell" style="color: #fbbf24; margin-right: 6px;"></i> এলার্ট সেটিংস</div>
-                        <p class="alert-settings-desc">বৃষ্টি শুরুর আগে কতক্ষণ আগে জানতে চান?</p>
+                        <p class="alert-settings-desc">বৃষ্টি শুরুর কতক্ষণ আগে জানতে চান?</p>
                         <div class="alert-options">
                             <div class="alert-option-row">
                                 <div class="alert-option-info">
@@ -227,70 +285,15 @@
                             </div>
                         </div>
                     </div>
-                </div>
 
-                <!-- Right Column -->
-                <div class="dashboard-col right-col">
-                    <!-- ===== Section 2: Rain Forecast Timeline ===== -->
-                    <div class="weather-card rain-forecast-card">
-                        <div class="card-label-row">
-                            <div class="card-label"><i class="fa-solid fa-cloud-showers-heavy" style="color: #60a5fa; margin-right: 6px;"></i> সামনের বৃষ্টির পূর্বাভাস</div>
-                            <button class="btn-speak-forecast" id="btn-speak-forecast" onclick="speakForecast()" title="পূর্বাভাস শুনুন">
-                                <span class="speak-icon"><i class="fa-solid fa-volume-high"></i></span>
-                                <span class="speak-text">শুনুন</span>
-                            </button>
-                        </div>
-                        <div class="forecast-summary" id="forecast-summary">
-                            <p class="forecast-summary-text" id="forecast-summary-text">পূর্বাভাস লোড হচ্ছে...</p>
-                        </div>
-                        <div class="rain-timeline" id="rain-timeline">
-                            <!-- JS fills this -->
-                        </div>
-                        <div class="rain-timeline-legend">
-                            <div class="legend-item"><span class="legend-dot low"></span> কম সম্ভাবনা</div>
-                            <div class="legend-item"><span class="legend-dot medium"></span> মাঝারি সম্ভাবনা</div>
-                            <div class="legend-item"><span class="legend-dot high"></span> বেশি সম্ভাবনা</div>
-                        </div>
-                    </div>
-
-                    <!-- ===== Section 4: Rain Probability Meter ===== -->
-                    <div class="weather-card rain-meter-card">
-                        <div class="card-label"><i class="fa-solid fa-chart-column" style="color: #38bdf8; margin-right: 6px;"></i> বৃষ্টির সম্ভাবনা</div>
-                        <div class="rain-meter-container">
-                            <div class="rain-meter">
-                                <div class="rain-meter-fill" id="rain-meter-fill" style="width: 0%"></div>
-                            </div>
-                            <div class="rain-meter-value" id="rain-meter-value">-%</div>
-                        </div>
-                        <p class="rain-meter-text" id="rain-meter-text">ডেটা লোড হচ্ছে...</p>
-                    </div>
-
-                    <!-- ===== Section 6: Audio ===== -->
-                    <div class="weather-card audio-card">
-                        <div class="audio-toggle-row">
-                            <div class="audio-info">
-                                <span class="audio-icon"><i class="fa-solid fa-bullhorn" style="color: #60a5fa;"></i></span>
-                                <div>
-                                    <div class="audio-label">অডিও এলার্ট</div>
-                                    <div class="audio-desc" id="audio-status-text">চালু আছে</div>
-                                </div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="audio-toggle" checked onchange="toggleAudio()">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-                        <button class="btn-test-audio" onclick="testAudio()"><i class="fa-solid fa-volume-high" style="margin-right: 6px;"></i> এখনই শুনুন - পূর্বাভাস শুনে নিন</button>
+                    <!-- ===== Update Info ===== -->
+                    <div class="update-info">
+                        <span id="last-update">সর্বশেষ আপডেট: -</span>
+                        <button class="btn-refresh" onclick="fetchWeatherData()" title="রিফ্রেশ করুন">
+                            <i class="fa-solid fa-arrows-rotate"></i>
+                        </button>
                     </div>
                 </div>
-            </div>
-
-            <!-- ===== Update Info ===== -->
-            <div class="update-info">
-                <span id="last-update">সর্বশেষ আপডেট: -</span>
-                <button class="btn-refresh" onclick="fetchWeatherData()" title="রিফ্রেশ করুন">
-                    <i class="fa-solid fa-arrows-rotate"></i>
-                </button>
             </div>
             <!-- Dedicated TTS Audio Player -->
             <audio id="tts-player" preload="auto" referrerpolicy="no-referrer" style="display:none;"></audio>

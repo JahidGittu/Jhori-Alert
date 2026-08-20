@@ -130,13 +130,13 @@ let checkTimer = null;
 
 function scheduleNextCheck() {
     if (checkTimer) clearTimeout(checkTimer);
-    // Check every 5 minutes
+    // Check every 10 minutes
     checkTimer = setTimeout(() => {
         checkWeatherAndAlert().then(() => {
             scheduleNextCheck(); // Reschedule
         });
-    }, 5 * 60 * 1000);
-    console.log('[SW] Next weather check scheduled in 5 minutes');
+    }, 10 * 60 * 1000);
+    console.log('[SW] Next weather check scheduled in 10 minutes');
 }
 
 // ============ Core: Background Weather Check ============

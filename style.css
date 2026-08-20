@@ -2212,13 +2212,13 @@ body {
     }
 
     .main-header {
-        padding: 14px 0;
-        background: rgba(10, 15, 29, 0.85);
+        padding: 12px 0;
+        background: rgba(10, 15, 29, 0.88);
     }
 
     .main-header-inner {
-        max-width: 1200px;
-        padding: 0 32px;
+        max-width: 1380px;
+        padding: 0 24px;
     }
 
     .header-location {
@@ -2228,21 +2228,22 @@ body {
 
     /* Main Multi-Column Widget Grid */
     .main-content {
-        max-width: 1200px;
-        padding: 28px 32px 64px;
-        gap: 20px;
+        max-width: 1380px;
+        padding: 16px 24px 40px;
+        gap: 16px;
     }
 
     #alert-banner {
         width: 100%;
         margin-bottom: 0;
+        padding: 14px 18px;
         box-shadow: 0 10px 30px -10px rgba(239, 68, 68, 0.25);
     }
 
     .dashboard-grid {
         display: grid;
-        grid-template-columns: 1.12fr 1fr;
-        gap: 20px;
+        grid-template-columns: 1fr 1.15fr 1fr;
+        gap: 16px;
         align-items: start;
         width: 100%;
     }
@@ -2250,14 +2251,14 @@ body {
     .dashboard-col {
         display: flex;
         flex-direction: column;
-        gap: 20px;
+        gap: 16px;
         width: 100%;
     }
 
-    /* Left & Right Card Styling */
+    /* Compact Widget Cards that Fit Inside Viewport */
     .current-weather-card {
-        padding: 26px 28px;
-        border-radius: 22px;
+        padding: 20px 22px;
+        border-radius: 20px;
         background: linear-gradient(145deg, rgba(17, 24, 39, 0.85) 0%, rgba(30, 41, 59, 0.6) 100%);
         box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
         border: 1px solid rgba(255, 255, 255, 0.08);
@@ -2270,59 +2271,55 @@ body {
     }
 
     .current-weather-main {
-        gap: 28px;
-        margin: 20px 0 24px;
+        gap: 18px;
+        margin: 14px 0 16px;
     }
 
     .weather-icon-large {
-        font-size: 68px;
+        font-size: 54px;
     }
 
     .temp-large {
-        font-size: 60px;
+        font-size: 52px;
         line-height: 1;
     }
 
     .weather-desc {
-        font-size: 19px;
+        font-size: 17px;
     }
 
     .weather-details {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
-        gap: 12px;
-        margin-top: 20px;
-        padding-top: 18px;
+        gap: 8px;
+        margin-top: 14px;
+        padding-top: 14px;
     }
 
     .detail-item {
         background: rgba(255, 255, 255, 0.03);
         border: 1px solid rgba(255, 255, 255, 0.05);
-        padding: 14px 10px;
-        border-radius: 16px;
-    }
-
-    .forecast-card {
-        padding: 22px 24px;
-        border-radius: 20px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .hour-item {
-        min-width: 76px;
-        padding: 12px 8px;
+        padding: 10px 8px;
         border-radius: 14px;
     }
 
-    .alert-settings-card {
-        padding: 22px 24px;
-        border-radius: 20px;
+    .detail-label {
+        font-size: 11px;
+    }
+
+    .detail-value {
+        font-size: 13px;
+    }
+
+    .audio-card {
+        padding: 18px 20px;
+        border-radius: 18px;
         border: 1px solid rgba(255, 255, 255, 0.08);
     }
 
     .rain-forecast-card {
-        padding: 24px 26px;
-        border-radius: 22px;
+        padding: 20px 22px;
+        border-radius: 20px;
         border: 1px solid rgba(255, 255, 255, 0.08);
         background: linear-gradient(145deg, rgba(17, 24, 39, 0.85) 0%, rgba(15, 23, 42, 0.75) 100%);
         box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
@@ -2335,29 +2332,46 @@ body {
     }
 
     .rain-timeline {
-        max-height: 380px;
+        max-height: 250px;
         padding-right: 6px;
     }
 
     .rain-meter-card {
-        padding: 22px 24px;
-        border-radius: 20px;
+        padding: 18px 20px;
+        border-radius: 18px;
         border: 1px solid rgba(255, 255, 255, 0.08);
     }
 
-    .audio-card {
-        padding: 22px 24px;
-        border-radius: 20px;
+    .forecast-card {
+        padding: 18px 20px;
+        border-radius: 18px;
         border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .hour-item {
+        min-width: 68px;
+        padding: 10px 6px;
+        border-radius: 12px;
+    }
+
+    .alert-settings-card {
+        padding: 18px 20px;
+        border-radius: 18px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .alert-option-row {
+        padding: 8px 10px;
     }
 
     .update-info {
         width: 100%;
-        margin-top: 4px;
-        padding: 16px 20px;
-        border-radius: 16px;
+        margin-top: 0;
+        padding: 12px 16px;
+        border-radius: 14px;
         background: rgba(255, 255, 255, 0.02);
         border: 1px solid rgba(255, 255, 255, 0.04);
+        font-size: 12px;
     }
 
     .setup-container {
@@ -2384,22 +2398,22 @@ body {
 /* Extra Large Screens (1440px+) */
 @media (min-width: 1440px) {
     .main-header-inner {
-        max-width: 1280px;
-        padding: 0 40px;
+        max-width: 1440px;
+        padding: 0 32px;
     }
 
     .main-content {
-        max-width: 1280px;
-        gap: 24px;
-        padding: 32px 40px 80px;
+        max-width: 1440px;
+        gap: 20px;
+        padding: 20px 32px 48px;
     }
 
     .dashboard-grid {
-        gap: 24px;
+        gap: 20px;
     }
 
     .dashboard-col {
-        gap: 24px;
+        gap: 20px;
     }
 }
 
