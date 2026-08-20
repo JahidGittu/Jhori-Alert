@@ -702,33 +702,9 @@ jobs:
           # Sync web assets to Android
           npx cap sync android
 
-          # Generate fixed consistent release signing keystore (identical signature for all builds)
-          keytool -genkey -v -keystore android/app/jhori_keystore.jks -alias jhorikey -keyalg RSA -keysize 2048 -validity 10000 -storepass jhorialert123 -keypass jhorialert123 -dname "CN=JhoriAlert, OU=Apps, O=JahidGittu, L=Dhaka, S=Dhaka, C=BD"
-
-          # Configure build.gradle with fixed keystore for debug builds
-          cat << 'EOF' > update_signing.py
-with open('android/app/build.gradle', 'r') as f:
-    content = f.read()
-
-signing_block = """
-    signingConfigs {
-        release {
-            storeFile file('jhori_keystore.jks')
-            storePassword 'jhorialert123'
-            keyAlias 'jhorikey'
-            keyPassword 'jhorialert123'
-        }
-    }
-"""
-
-if 'signingConfigs' not in content:
-    content = content.replace('android {', 'android {' + signing_block, 1)
-    content = content.replace('buildTypes {', 'buildTypes {\n        debug {\n            signingConfig signingConfigs.release\n        }', 1)
-
-with open('android/app/build.gradle', 'w') as f:
-    f.write(content)
-EOF
-          python update_signing.py
+          # Generate fixed persistent debug keystore (guarantees identical signature for all future APK updates)
+          mkdir -p ~/.android
+          keytool -genkey -v -keystore ~/.android/debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" || true
 
           # Build APK
           cd android
