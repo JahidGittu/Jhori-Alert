@@ -124,7 +124,7 @@
                 </div>
                 <div class="header-right">
                     <div class="header-update-badge" id="header-update-info">
-                        <span id="last-update">সর্বশেষ আপডেট: -</span>
+                        <span id="last-update" class="last-update-text">সর্বশেষ আপডেট: -</span>
                         <button class="btn-refresh-header" onclick="fetchWeatherData()" title="রিফ্রেশ করুন">
                             <i class="fa-solid fa-arrows-rotate"></i>
                         </button>
@@ -154,7 +154,13 @@
                 <div class="dashboard-col left-col">
                     <!-- ===== Section 1: Current Weather ===== -->
                     <div class="weather-card current-weather-card">
-                        <div class="card-label"><i class="fa-solid fa-cloud-sun-rain" style="color: #60a5fa; margin-right: 6px;"></i> এখন আবহাওয়া</div>
+                        <div class="card-label-row">
+                            <div class="card-label"><i class="fa-solid fa-cloud-sun-rain" style="color: #60a5fa; margin-right: 6px;"></i> এখন আবহাওয়া</div>
+                            <button class="btn-listen-hero" id="btn-hero-speak" onclick="speakForecast()" title="সম্পূর্ণ আবহাওয়া পূর্বাভাস শুনুন">
+                                <i class="fa-solid fa-volume-high"></i>
+                                <span>পূর্বাভাস শুনুন</span>
+                            </button>
+                        </div>
                         <div class="current-weather-main">
                             <div class="weather-icon-large" id="weather-icon"><i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i></div>
                             <div class="weather-temp-group">

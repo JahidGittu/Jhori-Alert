@@ -1749,7 +1749,7 @@ function stopSpeaking() {
 }
 
 function updateSpeakingUI(speaking) {
-    document.querySelectorAll('.btn-speak, .btn-speak-forecast').forEach(btn => {
+    document.querySelectorAll('.btn-speak, .btn-speak-forecast, .btn-listen-hero').forEach(btn => {
         if (speaking) btn.classList.add('speaking');
         else btn.classList.remove('speaking');
     });
