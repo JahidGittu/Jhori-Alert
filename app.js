@@ -1231,10 +1231,14 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         let segTitle = '';
         let segIcon = '🌙';
 
-        if (h >= 0 && h < 6) {
-            segType = isToday ? 'today_latenight' : 'tomorrow_latenight';
-            segTitle = isToday ? 'আজ শেষ রাত' : 'শেষ রাত';
+        if (h >= 0 && h < 4) {
+            segType = isToday ? 'today_night' : 'tomorrow_night';
+            segTitle = isToday ? 'আজ রাত' : 'কাল রাত';
             segIcon = '🌙';
+        } else if (h >= 4 && h < 6) {
+            segType = isToday ? 'today_dawn' : 'tomorrow_dawn';
+            segTitle = isToday ? 'আজ ভোর' : 'কাল ভোর';
+            segIcon = '🌅';
         } else if (h >= 6 && h < 12) {
             segType = isToday ? 'today_morning' : 'tomorrow_morning';
             segTitle = isToday ? 'আজ সকাল' : 'কাল সকাল';
@@ -1249,9 +1253,9 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             segIcon = '🌙';
         }
 
-        // Merge contiguous night hours (e.g. 9 PM today to 5 AM tomorrow as "আজ রাত")
+        // Merge contiguous night & dawn hours across midnight (e.g. 6 PM today to 5 AM tomorrow as "আজ রাত ও ভোর")
         let groupKey = segType;
-        if (segType === 'tomorrow_latenight' && curSegment && curSegment.groupKey === 'today_night') {
+        if ((segType === 'tomorrow_night' || segType === 'tomorrow_dawn') && curSegment && (curSegment.groupKey === 'today_night')) {
             groupKey = 'today_night';
         }
 
@@ -1262,6 +1266,8 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
                 type: segType,
                 title: segTitle,
                 isToday: isToday,
+                startIsToday: isToday,
+                endIsToday: isToday,
                 icon: segIcon,
                 startHour: h,
                 endHour: h,
@@ -1274,6 +1280,7 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             };
         } else {
             curSegment.endHour = h;
+            curSegment.endIsToday = isToday;
             curSegment.temps.push(temp);
             curSegment.feels.push(feels);
             curSegment.probs.push(prob);
@@ -1298,7 +1305,28 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
 
         const startStr = formatHourBangla(seg.startHour);
         const endStr = formatHourBangla(seg.endHour);
-        const timeRange = `${startStr} – ${endStr}`;
+
+        let displayStart = startStr;
+        let displayEnd = endStr;
+        let timeRange = '';
+
+        if (seg.startIsToday && !seg.endIsToday) {
+            // Spans overnight across days (e.g. সন্ধ্যা ৬টা – কাল ভোর ৫টা)
+            displayEnd = 'কাল ' + endStr;
+            timeRange = `${displayStart} – ${displayEnd}`;
+        } else {
+            timeRange = startStr === endStr ? startStr : `${startStr} – ${endStr}`;
+        }
+
+        // Dynamic intelligent title for overnight transition
+        let dynamicTitle = seg.title;
+        if (seg.groupKey === 'today_night' && !seg.endIsToday) {
+            if (seg.endHour >= 4 && seg.endHour <= 5) {
+                dynamicTitle = 'আজ রাত ও ভোর';
+            } else {
+                dynamicTitle = 'আজ রাত';
+            }
+        }
 
         // Clear cloud state (no duplicate 'আকাশ' word)
         let cloudState = avgCloud < 30 ? 'পরিষ্কার' : (avgCloud < 75 ? 'আংশিক মেঘলা' : 'মেঘলা');
@@ -1337,25 +1365,31 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             <div class="forecast-segment-card">
                 <div class="segment-header">
                     <span class="segment-icon">${cardIcon}</span>
-                    <span class="segment-title">${seg.title} (${timeRange})</span>
+                    <span class="segment-title">${dynamicTitle} (${timeRange})</span>
                 </div>
                 <div class="segment-desc">${cardText}</div>
             </div>
         `;
 
-        // Natural spoken phrasing with exact time range (যেমন: "আজ সকাল ১০টা থেকে দুপুর ১২টা পর্যন্ত")
-        let dayPrefix = seg.isToday ? 'আজ' : 'কাল';
-        let timePhrase = (startStr === endStr) ? `${dayPrefix} ${startStr}` : `${dayPrefix} ${startStr} থেকে ${endStr} পর্যন্ত`;
+        // Natural spoken phrasing with exact time range (e.g. "আজ সন্ধ্যা ৬টা থেকে কাল ভোর ৫টা পর্যন্ত")
+        let spokenTimePhrase = '';
+        if (seg.startIsToday && !seg.endIsToday) {
+            spokenTimePhrase = `আজ ${startStr} থেকে কাল ${endStr} পর্যন্ত`;
+        } else if (seg.startIsToday) {
+            spokenTimePhrase = (startStr === endStr) ? `আজ ${startStr}` : `আজ ${startStr} থেকে ${endStr} পর্যন্ত`;
+        } else {
+            spokenTimePhrase = (startStr === endStr) ? `কাল ${startStr}` : `কাল ${startStr} থেকে ${endStr} পর্যন্ত`;
+        }
 
         let spokenSentence = '';
-        if (seg.groupKey === 'today_night' || seg.groupKey === 'today_latenight' || seg.groupKey === 'tomorrow_night' || seg.groupKey === 'tomorrow_latenight') {
-            spokenSentence = `${timePhrase}, আকাশ মূলত ${cloudState} থাকবে, তাপমাত্রা কমে প্রায় ${toBanglaNumber(minTemp)} ডিগ্রি হতে পারে এবং ${spokenRain}`;
+        if (seg.groupKey === 'today_night' || seg.groupKey === 'today_dawn' || seg.groupKey === 'tomorrow_night' || seg.groupKey === 'tomorrow_dawn') {
+            spokenSentence = `${spokenTimePhrase}, আকাশ মূলত ${cloudState} থাকবে, তাপমাত্রা কমে প্রায় ${toBanglaNumber(minTemp)} ডিগ্রি হতে পারে এবং ${spokenRain}`;
         } else if (seg.groupKey === 'tomorrow_morning' || seg.groupKey === 'today_morning') {
-            spokenSentence = `${timePhrase}, আকাশ মূলত ${cloudState} থাকবে, তাপমাত্রা বেড়ে ${toBanglaNumber(maxTemp)} ডিগ্রি (অনুভূত ${toBanglaNumber(maxFeels)} ডিগ্রি) হতে পারে। ${spokenRain}`;
+            spokenSentence = `${spokenTimePhrase}, আকাশ মূলত ${cloudState} থাকবে, তাপমাত্রা বেড়ে ${toBanglaNumber(maxTemp)} ডিগ্রি (অনুভূত ${toBanglaNumber(maxFeels)} ডিগ্রি) হতে পারে। ${spokenRain}`;
         } else if (seg.groupKey === 'tomorrow_afternoon' || seg.groupKey === 'today_afternoon') {
-            spokenSentence = `${timePhrase}, আকাশ ${cloudState} থাকবে, সর্বোচ্চ তাপমাত্রা ${toBanglaNumber(maxTemp)} ডিগ্রি এবং ${spokenRain}`;
+            spokenSentence = `${spokenTimePhrase}, আকাশ ${cloudState} থাকবে, সর্বোচ্চ তাপমাত্রা ${toBanglaNumber(maxTemp)} ডিগ্রি এবং ${spokenRain}`;
         } else {
-            spokenSentence = `${timePhrase}, আকাশ ${cloudState} থাকবে, তাপমাত্রা প্রায় ${toBanglaNumber(minTemp)} ডিগ্রি এবং ${spokenRain}`;
+            spokenSentence = `${spokenTimePhrase}, আকাশ ${cloudState} থাকবে, তাপমাত্রা প্রায় ${toBanglaNumber(minTemp)} ডিগ্রি এবং ${spokenRain}`;
         }
 
         spokenParts.push(spokenSentence);

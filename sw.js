@@ -338,7 +338,8 @@ function formatHourBanglaSW(h) {
     const toBangla = (n) => String(n).split('').map(d => banglaDigits[parseInt(d)] || d).join('');
 
     if (h === 0) return 'রাত ১২টা';
-    if (h < 6) return 'রাত ' + toBangla(h) + 'টা';
+    if (h < 4) return 'রাত ' + toBangla(h) + 'টা';
+    if (h < 6) return 'ভোর ' + toBangla(h) + 'টা';
     if (h < 12) return 'সকাল ' + toBangla(h) + 'টা';
     if (h === 12) return 'দুপুর ১২টা';
     if (h < 15) return 'দুপুর ' + toBangla(h - 12) + 'টা';

@@ -884,10 +884,12 @@ function toBanglaNumber(num) {
     return String(num).replace(/[0-9]/g, d => banglaDigits[parseInt(d)]);
 }
 
-// সময় ফর্ম্যাট (বাংলায়)
+// সময় ফর্ম্যাট (বাংলায় - সঠিক প্রহর সহ)
 function formatHourBangla(hour) {
     let period, h;
-    if (hour >= 0 && hour < 6) { period = "রাত"; h = hour === 0 ? 12 : hour; }
+    if (hour === 0) { period = "রাত"; h = 12; }
+    else if (hour >= 1 && hour <= 3) { period = "রাত"; h = hour; }
+    else if (hour >= 4 && hour <= 5) { period = "ভোর"; h = hour; }
     else if (hour >= 6 && hour < 12) { period = "সকাল"; h = hour; }
     else if (hour === 12) { period = "দুপুর"; h = 12; }
     else if (hour > 12 && hour < 15) { period = "দুপুর"; h = hour - 12; }
