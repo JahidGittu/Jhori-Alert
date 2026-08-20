@@ -2296,6 +2296,12 @@ body {
         width: 100%;
     }
 
+    .weather-card {
+        padding: 16px 14px;
+        border-radius: 18px;
+        margin-bottom: 0;
+    }
+
     .card-label-row {
         display: flex;
         justify-content: space-between;
