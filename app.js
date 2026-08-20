@@ -342,11 +342,16 @@ function showSetup() {
     if (appState.checkInterval) clearInterval(appState.checkInterval);
 }
 
+// ============ Native App Detection ============
+function isNativeApp() {
+    return window.Capacitor && window.Capacitor.isNativePlatform && Capacitor.isNativePlatform();
+}
+
 // ============ Service Worker Communication ============
 function syncLocationToSW() {
     if (!appState.location) return;
     
-    // Method 1: postMessage to SW
+    // Method 1: postMessage to SW (for PWA/web)
     if (navigator.serviceWorker && navigator.serviceWorker.controller) {
         navigator.serviceWorker.controller.postMessage({
             type: 'SAVE_LOCATION',
@@ -355,7 +360,7 @@ function syncLocationToSW() {
         console.log('Synced location to SW:', appState.location.upazila || appState.location.name);
     }
     
-    // Method 2: Also save via Cache API (SW can read this even if not active)
+    // Method 2: Cache API (SW can read this even if not active)
     if ('caches' in window) {
         caches.open('jhori-data-store').then(cache => {
             const response = new Response(JSON.stringify(appState.location), {
@@ -364,6 +369,9 @@ function syncLocationToSW() {
             cache.put(new Request('/_data/jhori-location-data'), response);
         });
     }
+    
+    // Method 3: Native SharedPreferences (for APK - Java code reads this)
+    saveToNativePreferences('jhori_native_location', JSON.stringify(appState.location));
 }
 
 function syncAlertSettingsToSW() {
@@ -373,7 +381,7 @@ function syncAlertSettingsToSW() {
             settings: appState.alertSettings
         });
     }
-    // Also save via Cache API
+    // Cache API for SW
     if ('caches' in window) {
         caches.open('jhori-data-store').then(cache => {
             const response = new Response(JSON.stringify(appState.alertSettings), {
@@ -381,6 +389,30 @@ function syncAlertSettingsToSW() {
             });
             cache.put(new Request('/_data/jhori-alert-state'), response);
         });
+    }
+    // Native SharedPreferences for Java AlarmManager
+    saveToNativePreferences('jhori_native_alert_settings', JSON.stringify(appState.alertSettings));
+}
+
+// Save data to Android SharedPreferences (readable by native Java code)
+function saveToNativePreferences(key, value) {
+    if (!isNativeApp()) return;
+    try {
+        // Use Capacitor Preferences plugin (maps to Android SharedPreferences)
+        if (window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.Preferences) {
+            Capacitor.Plugins.Preferences.set({ key: key, value: value });
+            console.log('Native preferences saved:', key);
+        }
+        
+        // Also use Capacitor bridge to call Android directly
+        if (window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App) {
+            // Store in localStorage which Capacitor WebView shares with the app
+            localStorage.setItem(key, value);
+        }
+    } catch(e) {
+        console.warn('Could not save to native preferences:', e);
+        // Last resort: localStorage (accessible from WebView)
+        try { localStorage.setItem(key, value); } catch(e2) {}
     }
 }
 

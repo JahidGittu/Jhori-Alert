@@ -31,24 +31,537 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Prepare Web Assets & Capacitor
+      - name: Prepare Web Assets & Capacitor with Native Plugins
         run: |
+          # Copy web assets to dist/
           mkdir -p dist
           cp index.html style.css app.js data.js manifest.json sw.js dist/ || true
-          
+
+          # Initialize npm and install Capacitor + native plugins
           npm init -y
           npm install @capacitor/core@latest @capacitor/cli@latest @capacitor/android@latest
-          
-          npx cap init "JhoriAlert" "com.jahidgittu.jhorialert" --web-dir dist
+          npm install @capacitor/local-notifications@latest
+          npm install @capacitor/preferences@latest
+
+          # Create Capacitor config with plugin settings
+          cat > capacitor.config.json << 'CAPCONFIG'
+          {
+            "appId": "com.jahidgittu.jhorialert",
+            "appName": "ঝড়ি এলার্ট",
+            "webDir": "dist",
+            "plugins": {
+              "LocalNotifications": {
+                "smallIcon": "ic_stat_icon_config_sample",
+                "iconColor": "#3b82f6",
+                "sound": "default"
+              }
+            },
+            "android": {
+              "allowMixedContent": true
+            }
+          }
+          CAPCONFIG
+
+          # Initialize and add Android platform
           npx cap add android
-          
-          # Set Bengali app name in Android strings.xml
-          sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">ঝড়ি এলার্ট<\/string>/g' android/app/src/main/res/values/strings.xml || true
-          
+
+      - name: Inject Native Background Service Code
+        run: |
+          JAVA_DIR="android/app/src/main/java/com/jahidgittu/jhorialert"
+          RES_DIR="android/app/src/main/res"
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+
+          # ============================================
+          # 1. WeatherCheckReceiver.java
+          #    AlarmManager fires this every 15 minutes
+          #    It fetches weather data and shows notification
+          # ============================================
+          cat > "$JAVA_DIR/WeatherCheckReceiver.java" << 'JAVAEOF'
+          package com.jahidgittu.jhorialert;
+
+          import android.app.AlarmManager;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.media.AudioAttributes;
+          import android.media.RingtoneManager;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.VibrationEffect;
+          import android.os.Vibrator;
+          import android.util.Log;
+
+          import androidx.core.app.NotificationCompat;
+
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+
+          import java.io.BufferedReader;
+          import java.io.InputStreamReader;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.text.SimpleDateFormat;
+          import java.util.Date;
+          import java.util.Locale;
+          import java.util.TimeZone;
+
+          public class WeatherCheckReceiver extends BroadcastReceiver {
+              private static final String TAG = "JhoriWeather";
+              private static final String CHANNEL_ID = "jhori_rain_alerts";
+              private static final String CHANNEL_NAME = "বৃষ্টি এলার্ট";
+              private static final int ALARM_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
+
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  Log.d(TAG, "WeatherCheckReceiver triggered");
+                  PendingResult pendingResult = goAsync();
+
+                  new Thread(() -> {
+                      try {
+                          checkWeatherAndNotify(context);
+                      } catch (Exception e) {
+                          Log.e(TAG, "Weather check error: " + e.getMessage(), e);
+                      } finally {
+                          pendingResult.finish();
+                      }
+                  }).start();
+              }
+
+              private void checkWeatherAndNotify(Context context) {
+                  try {
+                      // Read location from Capacitor SharedPreferences
+                      SharedPreferences prefs = context.getSharedPreferences(
+                          "CapacitorStorage", Context.MODE_PRIVATE);
+                      String locationJson = prefs.getString("jhori_native_location", null);
+
+                      if (locationJson == null || locationJson.isEmpty()) {
+                          Log.d(TAG, "No location saved, skipping");
+                          return;
+                      }
+
+                      JSONObject location = new JSONObject(locationJson);
+                      double lat = location.getDouble("lat");
+                      double lon = location.getDouble("lon");
+                      String areaName = location.optString("upazila",
+                          location.optString("name", "আপনার এলাকা"));
+
+                      Log.d(TAG, "Checking weather for: " + areaName + " (" + lat + ", " + lon + ")");
+
+                      // Fetch weather from Open-Meteo
+                      String apiUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + lat
+                          + "&longitude=" + lon
+                          + "&hourly=precipitation_probability,precipitation,weathercode"
+                          + "&timezone=Asia/Dhaka&forecast_days=1";
+
+                      String response = httpGet(apiUrl);
+                      if (response == null) {
+                          Log.e(TAG, "HTTP request failed");
+                          return;
+                      }
+
+                      JSONObject data = new JSONObject(response);
+                      JSONObject hourly = data.getJSONObject("hourly");
+                      JSONArray times = hourly.getJSONArray("time");
+                      JSONArray probs = hourly.getJSONArray("precipitation_probability");
+                      JSONArray precips = hourly.getJSONArray("precipitation");
+                      JSONArray codes = hourly.getJSONArray("weathercode");
+
+                      long nowMs = System.currentTimeMillis();
+                      SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US);
+                      sdf.setTimeZone(TimeZone.getTimeZone("Asia/Dhaka"));
+
+                      // Read alert settings
+                      String settingsJson = prefs.getString("jhori_native_alert_settings",
+                          "{\"alert15\":true,\"alert30\":true,\"alert60\":true}");
+                      JSONObject settings = new JSONObject(settingsJson);
+                      boolean alert15 = settings.optBoolean("alert15", true);
+                      boolean alert30 = settings.optBoolean("alert30", true);
+                      boolean alert60 = settings.optBoolean("alert60", true);
+
+                      // Track sent alerts to avoid duplicates
+                      String today = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+
+                      for (int i = 0; i < times.length(); i++) {
+                          try {
+                              Date t = sdf.parse(times.getString(i));
+                              if (t == null) continue;
+                              long diffMin = (t.getTime() - nowMs) / 60000;
+
+                              if (diffMin < 0) continue;
+                              if (diffMin > 90) break;
+
+                              int prob = probs.getInt(i);
+                              double precip = precips.getDouble(i);
+                              int code = codes.getInt(i);
+
+                              if (prob < 50 || (precip < 0.5 && code < 95)) continue;
+
+                              String rainType = getRainType(precip, code);
+                              String hourStr = formatHourBangla(t);
+
+                              // 60 min alert
+                              if (alert60 && diffMin >= 50 && diffMin <= 70) {
+                                  String key = "alert_60_" + i + "_" + today;
+                                  if (!prefs.getBoolean(key, false)) {
+                                      prefs.edit().putBoolean(key, true).apply();
+                                      showNotification(context,
+                                          "⏰ ১ ঘন্টা আগে সতর্কতা",
+                                          areaName + "তে আর ১ ঘন্টায় " + rainType + " শুরু হতে পারে (" + hourStr + ")। ছাতা রাখুন!",
+                                          1001 + i, false);
+                                  }
+                              }
+
+                              // 30 min alert
+                              if (alert30 && diffMin >= 20 && diffMin <= 40) {
+                                  String key = "alert_30_" + i + "_" + today;
+                                  if (!prefs.getBoolean(key, false)) {
+                                      prefs.edit().putBoolean(key, true).apply();
+                                      showNotification(context,
+                                          "⚠️ ৩০ মিনিটে বৃষ্টি!",
+                                          areaName + "তে আর ৩০ মিনিটে " + rainType + " শুরু হতে পারে। এখনই আশ্রয় নিন!",
+                                          2001 + i, true);
+                                  }
+                              }
+
+                              // 15 min alert
+                              if (alert15 && diffMin >= 10 && diffMin <= 20) {
+                                  String key = "alert_15_" + i + "_" + today;
+                                  if (!prefs.getBoolean(key, false)) {
+                                      prefs.edit().putBoolean(key, true).apply();
+                                      showNotification(context,
+                                          "🚨 মাত্র ১৫ মিনিটে বৃষ্টি!",
+                                          areaName + "তে মাত্র ১৫ মিনিটে " + rainType + " শুরু! এখনই ছাতা নিন!",
+                                          3001 + i, true);
+                                  }
+                              }
+
+                              // Only process first rain window
+                              break;
+
+                          } catch (Exception e) {
+                              Log.e(TAG, "Parse error at index " + i, e);
+                          }
+                      }
+
+                      // Clean old alert flags (older than today)
+                      cleanOldAlertFlags(prefs, today);
+
+                      Log.d(TAG, "Weather check complete");
+
+                  } catch (Exception e) {
+                      Log.e(TAG, "Weather analysis error: " + e.getMessage(), e);
+                  }
+              }
+
+              private void showNotification(Context context, String title, String body,
+                                             int notificationId, boolean urgent) {
+                  Log.d(TAG, "Showing notification: " + title);
+
+                  createNotificationChannel(context);
+
+                  Intent intent = context.getPackageManager()
+                      .getLaunchIntentForPackage(context.getPackageName());
+                  if (intent != null) {
+                      intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  }
+
+                  PendingIntent pendingIntent = PendingIntent.getActivity(context, notificationId,
+                      intent != null ? intent : new Intent(),
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+                  Uri alarmSound = RingtoneManager.getDefaultUri(
+                      urgent ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_NOTIFICATION);
+
+                  NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+                      .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                      .setContentTitle(title)
+                      .setContentText(body)
+                      .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+                      .setPriority(urgent ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
+                      .setSound(alarmSound)
+                      .setVibrate(urgent
+                          ? new long[]{0, 300, 100, 300, 100, 500, 200, 500}
+                          : new long[]{0, 200, 100, 200})
+                      .setAutoCancel(true)
+                      .setContentIntent(pendingIntent);
+
+                  if (urgent) {
+                      builder.setFullScreenIntent(pendingIntent, true);
+                  }
+
+                  NotificationManager manager = (NotificationManager)
+                      context.getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (manager != null) {
+                      manager.notify(notificationId, builder.build());
+                  }
+
+                  // Vibrate for urgent alerts
+                  if (urgent) {
+                      Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+                      if (vibrator != null) {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                              vibrator.vibrate(VibrationEffect.createWaveform(
+                                  new long[]{0, 300, 100, 300, 100, 500}, -1));
+                          } else {
+                              vibrator.vibrate(new long[]{0, 300, 100, 300, 100, 500}, -1);
+                          }
+                      }
+                  }
+              }
+
+              private void createNotificationChannel(Context context) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel channel = new NotificationChannel(
+                          CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH);
+                      channel.setDescription("বৃষ্টির আগে সতর্কতা নোটিফিকেশন");
+                      channel.enableVibration(true);
+                      channel.setVibrationPattern(new long[]{0, 300, 100, 300});
+
+                      AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                          .setUsage(AudioAttributes.USAGE_ALARM)
+                          .build();
+                      channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+                          audioAttributes);
+
+                      NotificationManager manager = context.getSystemService(NotificationManager.class);
+                      if (manager != null) {
+                          manager.createNotificationChannel(channel);
+                      }
+                  }
+              }
+
+              private String getRainType(double precip, int code) {
+                  if (code >= 95) return "বজ্রসহ ঝড়";
+                  if (precip >= 10) return "ভারী বৃষ্টি";
+                  if (precip >= 5) return "মাঝারি বৃষ্টি";
+                  if (precip >= 1) return "হালকা বৃষ্টি";
+                  return "গুঁড়ি গুঁড়ি বৃষ্টি";
+              }
+
+              private String formatHourBangla(Date date) {
+                  SimpleDateFormat hf = new SimpleDateFormat("H", Locale.US);
+                  hf.setTimeZone(TimeZone.getTimeZone("Asia/Dhaka"));
+                  int h = Integer.parseInt(hf.format(date));
+
+                  String[] bangla = {"০","১","২","৩","৪","৫","৬","৭","৮","৯"};
+                  String num = "";
+                  String hs = String.valueOf(h > 12 ? h - 12 : (h == 0 ? 12 : h));
+                  for (char c : hs.toCharArray()) {
+                      num += bangla[c - '0'];
+                  }
+
+                  if (h == 0) return "রাত ১২টা";
+                  if (h < 6) return "রাত " + num + "টা";
+                  if (h < 12) return "সকাল " + num + "টা";
+                  if (h == 12) return "দুপুর ১২টা";
+                  if (h < 15) return "দুপুর " + num + "টা";
+                  if (h < 18) return "বিকেল " + num + "টা";
+                  if (h < 20) return "সন্ধ্যা " + num + "টা";
+                  return "রাত " + num + "টা";
+              }
+
+              private String httpGet(String urlStr) {
+                  try {
+                      URL url = new URL(urlStr);
+                      HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                      conn.setRequestMethod("GET");
+                      conn.setConnectTimeout(15000);
+                      conn.setReadTimeout(15000);
+
+                      int code = conn.getResponseCode();
+                      if (code != 200) {
+                          Log.e(TAG, "HTTP error: " + code);
+                          return null;
+                      }
+
+                      BufferedReader reader = new BufferedReader(
+                          new InputStreamReader(conn.getInputStream()));
+                      StringBuilder sb = new StringBuilder();
+                      String line;
+                      while ((line = reader.readLine()) != null) {
+                          sb.append(line);
+                      }
+                      reader.close();
+                      conn.disconnect();
+                      return sb.toString();
+
+                  } catch (Exception e) {
+                      Log.e(TAG, "HTTP error: " + e.getMessage(), e);
+                      return null;
+                  }
+              }
+
+              private void cleanOldAlertFlags(SharedPreferences prefs, String today) {
+                  SharedPreferences.Editor editor = prefs.edit();
+                  for (String key : prefs.getAll().keySet()) {
+                      if (key.startsWith("alert_") && !key.contains(today)) {
+                          editor.remove(key);
+                      }
+                  }
+                  editor.apply();
+              }
+
+              // Static method to schedule the repeating alarm
+              public static void scheduleAlarm(Context context) {
+                  AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                  if (alarmManager == null) return;
+
+                  Intent intent = new Intent(context, WeatherCheckReceiver.class);
+                  PendingIntent pendingIntent = PendingIntent.getBroadcast(context, 0, intent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+                  // Fire every 15 minutes, starting 1 minute from now
+                  long startTime = System.currentTimeMillis() + 60 * 1000;
+
+                  alarmManager.setRepeating(
+                      AlarmManager.RTC_WAKEUP,
+                      startTime,
+                      ALARM_INTERVAL_MS,
+                      pendingIntent
+                  );
+
+                  Log.d(TAG, "Weather check alarm scheduled (every 15 min)");
+              }
+
+              public static void cancelAlarm(Context context) {
+                  AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                  Intent intent = new Intent(context, WeatherCheckReceiver.class);
+                  PendingIntent pendingIntent = PendingIntent.getBroadcast(context, 0, intent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                  if (alarmManager != null) {
+                      alarmManager.cancel(pendingIntent);
+                  }
+              }
+          }
+          JAVAEOF
+
+          # ============================================
+          # 2. BootReceiver.java
+          #    Re-registers alarm after phone reboot
+          # ============================================
+          cat > "$JAVA_DIR/BootReceiver.java" << 'JAVAEOF'
+          package com.jahidgittu.jhorialert;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.util.Log;
+
+          public class BootReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+                      Log.d("JhoriWeather", "Boot completed - re-scheduling weather alarm");
+
+                      // Check if user has a location saved
+                      SharedPreferences prefs = context.getSharedPreferences(
+                          "CapacitorStorage", Context.MODE_PRIVATE);
+                      String location = prefs.getString("jhori_native_location", null);
+
+                      if (location != null && !location.isEmpty()) {
+                          WeatherCheckReceiver.scheduleAlarm(context);
+                      }
+                  }
+              }
+          }
+          JAVAEOF
+
+          # ============================================
+          # 3. Upgrade MainActivity.java
+          #    Start alarm when app launches
+          # ============================================
+          cat > "$JAVA_DIR/MainActivity.java" << 'JAVAEOF'
+          package com.jahidgittu.jhorialert;
+
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.Manifest;
+          import android.content.pm.PackageManager;
+          import android.util.Log;
+
+          import androidx.core.app.ActivityCompat;
+          import androidx.core.content.ContextCompat;
+
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              private static final int NOTIFICATION_PERMISSION_CODE = 1001;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  // Request notification permission (Android 13+)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      if (ContextCompat.checkSelfPermission(this,
+                              Manifest.permission.POST_NOTIFICATIONS)
+                              != PackageManager.PERMISSION_GRANTED) {
+                          ActivityCompat.requestPermissions(this,
+                              new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                              NOTIFICATION_PERMISSION_CODE);
+                      }
+                  }
+
+                  // Start background weather checking alarm
+                  WeatherCheckReceiver.scheduleAlarm(this);
+                  Log.d("JhoriWeather", "App started - weather alarm activated");
+              }
+          }
+          JAVAEOF
+
+          echo "✅ Java files created successfully"
+
+      - name: Configure Android Manifest & Permissions
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+
+          # Add required permissions before <application> tag
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\
+          <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\
+          <uses-permission android:name="android.permission.VIBRATE" />\
+          <uses-permission android:name="android.permission.WAKE_LOCK" />\
+          <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\
+          <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\
+          <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\
+          <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\
+          \n    <application|' "$MANIFEST"
+
+          # Add receivers inside <application> tag (before </application>)
+          sed -i 's|</application>|\
+          \n        <!-- Weather Check Alarm Receiver -->\
+          \n        <receiver android:name=".WeatherCheckReceiver"\
+          \n            android:enabled="true"\
+          \n            android:exported="false" />\
+          \n\
+          \n        <!-- Boot Receiver - restart alarm after reboot -->\
+          \n        <receiver android:name=".BootReceiver"\
+          \n            android:enabled="true"\
+          \n            android:exported="true">\
+          \n            <intent-filter>\
+          \n                <action android:name="android.intent.action.BOOT_COMPLETED" />\
+          \n            </intent-filter>\
+          \n        </receiver>\
+          \n\
+          \n    </application>|' "$MANIFEST"
+
+          echo "✅ AndroidManifest.xml configured"
+          cat "$MANIFEST"
+
+      - name: Sync & Build
+        run: |
+          # Set Bengali app name
+          sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">ঝড়ি এলার্ট<\/string>/g' android/app/src/main/res/values/strings.xml || true
+
+          # Sync web assets to Android
           npx cap sync android
 
-      - name: Build Android APK with Gradle
-        run: |
+          # Build APK
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
@@ -69,12 +582,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "ঝড়ি এলার্ট (Jhori Alert) - সর্বশেষ APK"
+          name: "ঝড়ি এলার্ট (Jhori Alert) - Android APK"
           body: |
-            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) — লেটেস্ট আপডেট
+            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - সর্বশেষ APK
 
-            ⚡ **সরাসরি ডাউনলোড:** কোনো জিপ ছাড়াই সরাসরি **`Jhori-Alert.apk`** ডাউনলোড করুন!
-            🔄 প্রতিবার নতুন কোড আপডেট হওয়ার সাথে সাথে এই APK ফাইলটি স্বয়ংক্রিয়ভাবে নতুন ভার্সনে রিপ্লেস হয়ে যায়।
+            ✅ **ব্যাকগ্রাউন্ড এলার্ট সহ!** অ্যাপ বন্ধ থাকলেও বৃষ্টির ১৫/৩০/৬০ মিনিট আগে নোটিফিকেশন পাবেন।
+
+            📥 **ডাউনলোড:** নিচের **`Jhori-Alert.apk`** ফাইলটি ডাউনলোড করুন!
           files: output/Jhori-Alert.apk
           draft: false
           prerelease: false
