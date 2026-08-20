@@ -88,9 +88,12 @@ jobs:
           import android.content.Intent;
           import android.content.SharedPreferences;
           import android.media.AudioAttributes;
+          import android.media.AudioManager;
+          import android.media.MediaPlayer;
           import android.media.RingtoneManager;
           import android.net.Uri;
           import android.os.Build;
+          import android.os.PowerManager;
           import android.os.VibrationEffect;
           import android.os.Vibrator;
           import android.util.Log;
@@ -273,16 +276,13 @@ jobs:
                       intent != null ? intent : new Intent(),
                       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-                  Uri alarmSound = RingtoneManager.getDefaultUri(
-                      urgent ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_NOTIFICATION);
-
+                  // Build notification WITHOUT default sound (we play TTS instead)
                   NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
                       .setSmallIcon(android.R.drawable.ic_dialog_alert)
                       .setContentTitle(title)
                       .setContentText(body)
                       .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
                       .setPriority(urgent ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
-                      .setSound(alarmSound)
                       .setVibrate(urgent
                           ? new long[]{0, 300, 100, 300, 100, 500, 200, 500}
                           : new long[]{0, 200, 100, 200})
@@ -299,7 +299,7 @@ jobs:
                       manager.notify(notificationId, builder.build());
                   }
 
-                  // Vibrate for urgent alerts
+                  // Vibrate
                   if (urgent) {
                       Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
                       if (vibrator != null) {
@@ -311,6 +311,73 @@ jobs:
                           }
                       }
                   }
+
+                  // 🔊 Play Bengali TTS audio AUTOMATICALLY (no click needed!)
+                  playBanglaAlert(context, body);
+              }
+
+              // Play Google TTS Bengali audio at alarm volume
+              private void playBanglaAlert(Context context, String text) {
+                  try {
+                      // Acquire WakeLock to keep device awake during audio playback
+                      PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+                      PowerManager.WakeLock wakeLock = pm.newWakeLock(
+                          PowerManager.PARTIAL_WAKE_LOCK, "jhori:tts_playback");
+                      wakeLock.acquire(60 * 1000); // Max 60 seconds
+
+                      // Limit text to 200 chars for Google TTS
+                      String ttsText = text.length() > 200 ? text.substring(0, 200) : text;
+                      String encoded = java.net.URLEncoder.encode(ttsText, "UTF-8");
+                      String ttsUrl = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=bn&q=" + encoded;
+
+                      Log.d(TAG, "Playing TTS audio: " + ttsText.substring(0, Math.min(50, ttsText.length())) + "...");
+
+                      // Boost alarm volume to max
+                      AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+                      int originalVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM);
+                      int maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM);
+                      audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maxVolume, 0);
+
+                      MediaPlayer mediaPlayer = new MediaPlayer();
+
+                      // Use ALARM stream so it plays loud even in silent mode
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          mediaPlayer.setAudioAttributes(
+                              new AudioAttributes.Builder()
+                                  .setUsage(AudioAttributes.USAGE_ALARM)
+                                  .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                  .build());
+                      } else {
+                          mediaPlayer.setAudioStreamType(AudioManager.STREAM_ALARM);
+                      }
+
+                      mediaPlayer.setDataSource(ttsUrl);
+                      mediaPlayer.prepareAsync();
+
+                      mediaPlayer.setOnPreparedListener(mp -> {
+                          Log.d(TAG, "TTS audio prepared, playing now");
+                          mp.start();
+                      });
+
+                      mediaPlayer.setOnCompletionListener(mp -> {
+                          Log.d(TAG, "TTS audio playback complete");
+                          mp.release();
+                          // Restore original volume
+                          audioManager.setStreamVolume(AudioManager.STREAM_ALARM, originalVolume, 0);
+                          if (wakeLock.isHeld()) wakeLock.release();
+                      });
+
+                      mediaPlayer.setOnErrorListener((mp, what, extra) -> {
+                          Log.e(TAG, "TTS MediaPlayer error: " + what + "/" + extra);
+                          mp.release();
+                          audioManager.setStreamVolume(AudioManager.STREAM_ALARM, originalVolume, 0);
+                          if (wakeLock.isHeld()) wakeLock.release();
+                          return true;
+                      });
+
+                  } catch (Exception e) {
+                      Log.e(TAG, "TTS audio playback error: " + e.getMessage(), e);
+                  }
               }
 
               private void createNotificationChannel(Context context) {
@@ -320,13 +387,8 @@ jobs:
                       channel.setDescription("বৃষ্টির আগে সতর্কতা নোটিফিকেশন");
                       channel.enableVibration(true);
                       channel.setVibrationPattern(new long[]{0, 300, 100, 300});
-
-                      AudioAttributes audioAttributes = new AudioAttributes.Builder()
-                          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                          .setUsage(AudioAttributes.USAGE_ALARM)
-                          .build();
-                      channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-                          audioAttributes);
+                      // No default sound - we play TTS audio instead
+                      channel.setSound(null, null);
 
                       NotificationManager manager = context.getSystemService(NotificationManager.class);
                       if (manager != null) {
