@@ -14,9 +14,9 @@ function checkForUpdates() {
 
     localStorage.setItem('jhori_update_last_check', now.toString());
 
-    fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert/releases/latest')
+    fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert-App/releases/latest')
         .then(res => {
-            if (!res.ok) throw new Error('Private or offline');
+            if (!res.ok) throw new Error('Public release check');
             return res.json();
         })
         .then(release => {
@@ -208,7 +208,7 @@ function manualCheckForUpdates() {
     if (btnIcon) btnIcon.className = 'fa-solid fa-arrows-rotate fa-spin';
     if (btn) btn.disabled = true;
 
-    fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert/releases/latest')
+    fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert-App/releases/latest')
         .then(res => {
             if (!res.ok) throw new Error('Release check');
             return res.json();
@@ -218,7 +218,7 @@ function manualCheckForUpdates() {
             if (btn) btn.disabled = false;
 
             const apkAsset = release.assets && release.assets.find(a => a.name.endsWith('.apk'));
-            const downloadUrl = apkAsset ? apkAsset.browser_download_url : 'https://github.com/JahidGittu/Jhori-Alert/releases/tag/latest';
+            const downloadUrl = apkAsset ? apkAsset.browser_download_url : 'https://github.com/JahidGittu/Jhori-Alert-App/releases/tag/latest';
 
             const lastSeenRelease = localStorage.getItem('jhori_current_release');
             const isNew = (release.tag_name && release.tag_name !== lastSeenRelease && APP_BUILD_ID !== '__BUILD_ID__');
@@ -244,7 +244,7 @@ function manualCheckForUpdates() {
             feedback.className = 'update-feedback-box up-to-date';
             feedback.innerHTML = `
                 <div style="margin-bottom: 6px;"><i class="fa-solid fa-circle-check"></i> <strong>আপনার অ্যাপটি আপ-টু-ডেট আছে।</strong></div>
-                <div style="font-size: 11px; opacity: 0.85;">প্রয়োজনে <a href="https://github.com/JahidGittu/Jhori-Alert/releases" target="_blank" style="color: #93c5fd; text-decoration: underline;">GitHub Releases</a> থেকেও চেক করতে পারেন।</div>
+                <div style="font-size: 11px; opacity: 0.85;">প্রয়োজনে <a href="https://github.com/JahidGittu/Jhori-Alert-App/releases" target="_blank" style="color: #93c5fd; text-decoration: underline;">GitHub Releases</a> থেকেও চেক করতে পারেন।</div>
             `;
         });
 }

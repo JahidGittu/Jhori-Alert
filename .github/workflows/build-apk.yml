@@ -719,17 +719,42 @@ jobs:
           path: output/Jhori-Alert.apk
           retention-days: 30
 
-      - name: Publish Direct APK to GitHub Releases
+      - name: Publish to Public Release Repository (Jhori-Alert-App)
+        if: env.PUBLIC_TOKEN != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: JahidGittu/Jhori-Alert-App
+          tag_name: latest
+          name: "🌧️ ঝড়ি এলার্ট (Jhori Alert) - সর্বশেষ সংস্করণ"
+          body: |
+            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ
+
+            ✅ **সরাসরি APK ডাউনলোড:**
+            নিচের **`Jhori-Alert.apk`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!
+
+            ---
+            ### 🌟 নতুন ফিচার ও সুবিধাসমূহ:
+            - ⏰ **১৫/৩০/৬০ মিনিট** পূর্বে স্বয়ংক্রিয় বৃষ্টি সতর্কতা
+            - 🔊 **স্বয়ংক্রিয় বাংলা ভয়েস এলার্ট (TTS)**
+            - ⚙️ **প্রিমিয়াম সেটিংস মোডাল** ও কুইক গ্রাম/এলাকা এডিটর
+            - 🔄 **ইন-অ্যাপ অটো আপডেট চেকার**
+            - 📍 **জিপিএস ও সমগ্র বাংলাদেশের আবহাওয়া**
+          files: output/Jhori-Alert.apk
+          draft: false
+          prerelease: false
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          PUBLIC_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+
+      - name: Publish Direct APK to Private Repository Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
           name: "ঝড়ি এলার্ট (Jhori Alert) - Android APK"
           body: |
             ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - সর্বশেষ APK
-
             ✅ **ব্যাকগ্রাউন্ড এলার্ট সহ!** অ্যাপ বন্ধ থাকলেও বৃষ্টির ১৫/৩০/৬০ মিনিট আগে নোটিফিকেশন পাবেন।
-
-            📥 **ডাউনলোড:** নিচের **`Jhori-Alert.apk`** ফাইলটি ডাউনলোড করুন!
           files: output/Jhori-Alert.apk
           draft: false
           prerelease: false
