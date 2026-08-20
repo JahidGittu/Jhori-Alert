@@ -560,6 +560,7 @@ jobs:
 
           public class MainActivity extends BridgeActivity {
               private static final int NOTIFICATION_PERMISSION_CODE = 1001;
+              private static final int LOCATION_PERMISSION_CODE = 1002;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
@@ -574,6 +575,18 @@ jobs:
                               new String[]{Manifest.permission.POST_NOTIFICATIONS},
                               NOTIFICATION_PERMISSION_CODE);
                       }
+                  }
+
+                  // Request location permission for GPS
+                  if (ContextCompat.checkSelfPermission(this,
+                          Manifest.permission.ACCESS_FINE_LOCATION)
+                          != PackageManager.PERMISSION_GRANTED) {
+                      ActivityCompat.requestPermissions(this,
+                          new String[]{
+                              Manifest.permission.ACCESS_FINE_LOCATION,
+                              Manifest.permission.ACCESS_COARSE_LOCATION
+                          },
+                          LOCATION_PERMISSION_CODE);
                   }
 
                   // Start background weather checking alarm
@@ -591,6 +604,8 @@ jobs:
 
           # Add required permissions before <application> tag
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\
+          <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\
+          <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\
           <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\
           <uses-permission android:name="android.permission.VIBRATE" />\
           <uses-permission android:name="android.permission.WAKE_LOCK" />\
