@@ -721,32 +721,101 @@ jobs:
 
       - name: Publish to Public Release Repository (Jhori-Alert-App)
         continue-on-error: true
-        if: env.PUBLIC_TOKEN != ''
-        uses: softprops/action-gh-release@v2
-        with:
-          repository: JahidGittu/Jhori-Alert-App
-          tag_name: latest
-          target_commitish: main
-          name: "🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ"
-          body: |
-            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ
+        run: |
+          node -e "
+            const fs = require('fs');
+            const token = process.env.PUBLIC_TOKEN;
+            const repo = 'JahidGittu/Jhori-Alert-App';
+            const apkPath = 'output/Jhori-Alert.apk';
 
-            ✅ **সরাসরি APK ডাউনলোড:**
-            নিচের **`Jhori-Alert.apk`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!
+            if (!token) {
+              console.log('PUBLIC_REPO_TOKEN secret is not set.');
+              process.exit(0);
+            }
 
-            ---
-            ### 🌟 নতুন ফিচার ও সুবিধাসমূহ:
-            - ⏰ **১৫/৩০/৬০ মিনিট** পূর্বে স্বয়ংক্রিয় বৃষ্টি সতর্কতা
-            - 🔊 **স্বয়ংক্রিয় বাংলা ভয়েস এলার্ট (TTS)**
-            - ⚙️ **প্রিমিয়াম সেটিংস মোডাল** ও কুইক গ্রাম/এলাকা এডিটর
-            - 🔄 **ইন-অ্যাপ অটো আপডেট চেকার**
-            - 📍 **জিপিএস ও সমগ্র বাংলাদেশের আবহাওয়া**
-          files: output/Jhori-Alert.apk
-          draft: false
-          prerelease: false
-          make_latest: true
+            async function run() {
+              const headers = {
+                'Authorization': 'token ' + token,
+                'User-Agent': 'Jhori-Alert-Publisher',
+                'Accept': 'application/vnd.github.v3+json'
+              };
+
+              console.log('Fetching existing releases from ' + repo + '...');
+              let release = null;
+              try {
+                const res = await fetch('https://api.github.com/repos/' + repo + '/releases/tags/latest', { headers });
+                if (res.ok) {
+                  release = await res.json();
+                  console.log('Found existing release ID:', release.id);
+                }
+              } catch (e) {
+                console.log('No existing latest release found.');
+              }
+
+              if (!release) {
+                console.log('Creating new release in ' + repo + '...');
+                const createRes = await fetch('https://api.github.com/repos/' + repo + '/releases', {
+                  method: 'POST',
+                  headers: { ...headers, 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    tag_name: 'latest',
+                    target_commitish: 'main',
+                    name: '🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ',
+                    body: '## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ\n\n✅ **সরাসরি APK ডাউনলোড:**\nনিচের **\`Jhori-Alert.apk\`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!\n\n---\n### 🌟 নতুন ফিচার ও সুবিধাসমূহ:\n- ⏰ **১৫/৩০/৬০ মিনিট** পূর্বে স্বয়ংক্রিয় বৃষ্টি সতর্কতা\n- 🔊 **স্বয়ংক্রিয় বাংলা ভয়েস এলার্ট (TTS)**\n- ⚙️ **প্রিমিয়াম সেটিংস মোডাল** ও কুইক গ্রাম/এলাকা এডিটর\n- 🔄 **ইন-অ্যাপ অটো আপডেট চেকার**\n- 📍 **জিপিএস ও সমগ্র বাংলাদেশের আবহাওয়া**',
+                    draft: false,
+                    prerelease: false,
+                    make_latest: 'true'
+                  })
+                });
+
+                if (!createRes.ok) {
+                  const errText = await createRes.text();
+                  console.error('Failed to create release:', createRes.status, errText);
+                  return;
+                }
+                release = await createRes.json();
+                console.log('Successfully created release ID:', release.id);
+              }
+
+              // Delete previous APK asset if it exists
+              if (release.assets && release.assets.length > 0) {
+                for (const asset of release.assets) {
+                  if (asset.name === 'Jhori-Alert.apk') {
+                    console.log('Deleting previous asset:', asset.id);
+                    await fetch('https://api.github.com/repos/' + repo + '/releases/assets/' + asset.id, {
+                      method: 'DELETE',
+                      headers
+                    });
+                  }
+                }
+              }
+
+              // Upload APK asset
+              const uploadUrl = release.upload_url.split('{')[0] + '?name=Jhori-Alert.apk';
+              console.log('Uploading fresh APK binary to:', uploadUrl);
+              const fileData = fs.readFileSync(apkPath);
+              const uploadRes = await fetch(uploadUrl, {
+                method: 'POST',
+                headers: {
+                  'Authorization': 'token ' + token,
+                  'User-Agent': 'Jhori-Alert-Publisher',
+                  'Content-Type': 'application/vnd.android.package-archive',
+                  'Content-Length': fileData.length
+                },
+                body: fileData
+              });
+
+              if (uploadRes.ok) {
+                console.log('🎉 Jhori-Alert.apk published successfully to public repository!');
+              } else {
+                const err = await uploadRes.text();
+                console.error('Upload failed with code:', uploadRes.status, err);
+              }
+            }
+
+            run().catch(e => console.error('Execution error:', e));
+          "
         env:
-          GITHUB_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
           PUBLIC_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
 
       - name: Publish Direct APK to Private Repository Releases
