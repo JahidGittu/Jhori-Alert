@@ -29,6 +29,9 @@ if (!localStorage.getItem('jhori_installed_time')) {
 
 // ============ Silent Background Update Checker ============
 function checkForUpdates() {
+    // Only check background APK updates if inside installed app
+    if (!isInstalledApp()) return;
+
     // Check once every 24 hours
     const lastCheck = localStorage.getItem('jhori_update_last_check');
     const now = Date.now();
@@ -95,6 +98,10 @@ function downloadUpdate() {
     }
 }
 
+function isInstalledApp() {
+    return !!window.Capacitor || window.matchMedia('(display-mode: standalone)').matches || !!window.navigator.standalone;
+}
+
 // ============ Settings Modal & Location Management ============
 function openSettingsModal() {
     const modal = document.getElementById('settings-modal');
@@ -116,7 +123,13 @@ function openSettingsModal() {
     // 3. Sync alert checkboxes with appState
     syncAlertSettingsToModal();
 
-    // 4. Reset update feedback box & button
+    // 4. Hide manual APK update section on standard browsers, show only in installed Android app / PWA
+    const updateCard = document.querySelector('.update-settings-card');
+    if (updateCard) {
+        updateCard.style.display = isInstalledApp() ? 'block' : 'none';
+    }
+
+    // 5. Reset update feedback box & button
     const fb = document.getElementById('manual-update-feedback');
     if (fb) fb.style.display = 'none';
     const btn = document.getElementById('btn-manual-check');
