@@ -1905,42 +1905,35 @@ async function manualCheckForUpdates() {
 
         setTimeout(() => {
             if (btn) btn.disabled = false;
-            if (!isMobile) {
-                // On Desktop/Web Browser
-                feedback.className = 'update-feedback-box up-to-date';
+            if (apkAsset) {
+                feedback.className = 'update-feedback-box available';
                 feedback.innerHTML = `
-                    <div style="display:flex; align-items:center; gap:8px;">
+                    <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
                         <i class="fa-solid fa-circle-check text-success"></i>
-                        <span><strong>ওয়েব সংস্করণ সর্বদা আপ-টু-ডেট!</strong></span>
+                        <span><strong>সর্বশেষ সংস্করণ:</strong> ${data.name || latestTag}</span>
                     </div>
-                    <div style="margin-top: 8px; font-size: 12px; color: #94a3b8;">
-                        Android ফোনের জন্য APK ডাউনলোড করতে চাইলে: 
-                        <a href="${apkAsset ? apkAsset.browser_download_url : 'https://github.com/JahidGittu/Jhori-Alert-App/releases/latest'}" class="btn-download-new-version" style="margin-top: 6px; display: inline-flex;" target="_blank">
-                            <i class="fa-solid fa-download"></i> Jhori-Alert.apk (${data.name || latestTag})
-                        </a>
+                    <div style="font-size: 12px; color: #94a3b8; margin-bottom: 8px;">
+                        সর্বশেষ ব্যাকগ্রাউন্ড সার্ভিস ও সকল ফিচার সহ নতুন APK প্রস্তুত রয়েছে।
                     </div>
+                    <a href="${apkAsset.browser_download_url}" class="btn-download-new-version" target="_blank" download>
+                        <i class="fa-solid fa-download"></i> সরাসরি Jhori-Alert.apk ডাউনলোড করুন (${toBanglaNumber((apkAsset.size / (1024*1024)).toFixed(1))} MB)
+                    </a>
                 `;
             } else {
-                // On Mobile/Android App
-                if (apkAsset) {
-                    feedback.className = 'update-feedback-box available';
-                    feedback.innerHTML = `
-                        <div><strong>🎉 নতুন সংস্করণ উপলব্ধ:</strong> ${data.name || latestTag}</div>
-                        <a href="${apkAsset.browser_download_url}" class="btn-download-new-version" target="_blank" download>
-                            <i class="fa-solid fa-download"></i> সরাসরি APK ডাউনলোড করুন (${toBanglaNumber((apkAsset.size / (1024*1024)).toFixed(1))} MB)
-                        </a>
-                    `;
-                } else {
-                    feedback.className = 'update-feedback-box up-to-date';
-                    feedback.innerHTML = '<i class="fa-solid fa-circle-check"></i> আপনার অ্যাপটি সর্বশেষ সংস্করণে আপডেট আছে!';
-                }
+                feedback.className = 'update-feedback-box up-to-date';
+                feedback.innerHTML = '<i class="fa-solid fa-circle-check"></i> আপনার অ্যাপটি সর্বশেষ সংস্করণে আপডেট আছে!';
             }
-        }, 800);
+        }, 600);
     } catch (err) {
         if (btn) btn.disabled = false;
         if (feedback) {
-            feedback.className = 'update-feedback-box up-to-date';
-            feedback.innerHTML = isMobile ? '<i class="fa-solid fa-circle-check"></i> আপনার অ্যাপটি সর্বশেষ সংস্করণে আপডেট আছে!' : '<i class="fa-solid fa-circle-check"></i> ওয়েব সংস্করণ সর্বশেষ সংস্করণে লাইভ আছে!';
+            feedback.className = 'update-feedback-box available';
+            feedback.innerHTML = `
+                <div style="margin-bottom:6px;"><strong>সর্বশেষ APK রিলিজ লিঙ্ক:</strong></div>
+                <a href="https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert.apk" class="btn-download-new-version" target="_blank" download>
+                    <i class="fa-solid fa-download"></i> Jhori-Alert.apk ডাউনলোড করুন
+                </a>
+            `;
         }
     }
 }
