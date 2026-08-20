@@ -68,14 +68,16 @@ jobs:
       - name: Publish Direct APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: "ঝড়ি এলার্ট (Jhori Alert) - অ্যান্ড্রয়েড APK"
+          tag_name: latest
+          name: "ঝড়ি এলার্ট (Jhori Alert) - সর্বশেষ APK"
           body: |
-            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert)
-            
-            📱 **সরাসরি ডাউনলোড লিঙ্ক:** নিচে দেওয়া `Jhori-Alert.apk` ফাইলে ক্লিক করে কোনো জিপ ছাড়াই সরাসরি ইনস্টল করুন!
+            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) — লেটেস্ট আপডেট
+
+            ⚡ **সরাসরি ডাউনলোড:** কোনো জিপ ছাড়াই সরাসরি **`Jhori-Alert.apk`** ডাউনলোড করুন!
+            🔄 প্রতিবার নতুন কোড আপডেট হওয়ার সাথে সাথে এই APK ফাইলটি স্বয়ংক্রিয়ভাবে নতুন ভার্সনে রিপ্লেস হয়ে যায়।
           files: output/Jhori-Alert.apk
           draft: false
           prerelease: false
+          make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
