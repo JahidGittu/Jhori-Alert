@@ -393,10 +393,29 @@ if (navigator.serviceWorker) {
             if (appState.audioEnabled && document.visibilityState === 'visible') {
                 speakBangla(event.data.body);
             }
+            // Also update the alert banner UI
+            const alertIcon = document.getElementById('alert-icon');
+            const alertTitle = document.getElementById('alert-title');
+            const alertDesc = document.getElementById('alert-desc');
+            const banner = document.getElementById('alert-banner');
+            if (banner) {
+                alertIcon.textContent = event.data.priority === 'urgent' ? '🚨' : '⚠️';
+                alertTitle.textContent = event.data.title;
+                alertDesc.textContent = event.data.body;
+                banner.className = 'alert-banner alert-' + (event.data.priority === 'medium' ? 'medium' : 'high');
+                banner.classList.remove('hidden');
+                appState.currentAlertMessage = event.data.body;
+            }
         }
         if (event.data.type === 'ALERT_CLICKED') {
-            // User clicked notification, refresh data
-            fetchWeatherData();
+            // User clicked notification — refresh data then auto-play alert audio
+            fetchWeatherData().then(() => {
+                setTimeout(() => {
+                    if (appState.currentAlertMessage && appState.audioEnabled) {
+                        speakBangla(appState.currentAlertMessage);
+                    }
+                }, 1500);
+            });
         }
     });
 }
