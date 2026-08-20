@@ -122,9 +122,17 @@
                         <p class="header-location" id="header-location">এই এলাকা</p>
                     </div>
                 </div>
-                <button class="btn-icon-only" id="btn-open-settings" onclick="openSettingsModal()" title="সেটিংস ও লোকেশন পরিবর্তন">
-                    <i class="fa-solid fa-gear"></i>
-                </button>
+                <div class="header-right">
+                    <div class="header-update-badge" id="header-update-info">
+                        <span id="last-update">সর্বশেষ আপডেট: -</span>
+                        <button class="btn-refresh-header" onclick="fetchWeatherData()" title="রিফ্রেশ করুন">
+                            <i class="fa-solid fa-arrows-rotate"></i>
+                        </button>
+                    </div>
+                    <button class="btn-icon-only" id="btn-open-settings" onclick="openSettingsModal()" title="সেটিংস ও লোকেশন পরিবর্তন">
+                        <i class="fa-solid fa-gear"></i>
+                    </button>
+                </div>
             </div>
         </header>
 
@@ -178,24 +186,6 @@
                         <div class="card-label"><i class="fa-solid fa-clock" style="color: #60a5fa; margin-right: 6px;"></i> ঘন্টায় ঘন্টায় আবহাওয়া</div>
                         <div class="hourly-forecast" id="hourly-forecast"></div>
                     </div>
-
-                    <!-- ===== Section 6: Audio ===== -->
-                    <div class="weather-card audio-card">
-                        <div class="audio-toggle-row">
-                            <div class="audio-info">
-                                <span class="audio-icon"><i class="fa-solid fa-bullhorn" style="color: #60a5fa;"></i></span>
-                                <div>
-                                    <div class="audio-label">অডিও এলার্ট</div>
-                                    <div class="audio-desc" id="audio-status-text">চালু আছে</div>
-                                </div>
-                            </div>
-                            <label class="toggle-switch">
-                                <input type="checkbox" id="audio-toggle" checked onchange="toggleAudio()">
-                                <span class="toggle-slider"></span>
-                            </label>
-                        </div>
-                        <button class="btn-test-audio" onclick="testAudio()"><i class="fa-solid fa-volume-high" style="margin-right: 6px;"></i> এখনই শুনুন - পূর্বাভাস শুনে নিন</button>
-                    </div>
                 </div>
 
                 <!-- Right Column: Rain Timeline & Meter -->
@@ -232,14 +222,6 @@
                             <div class="rain-meter-value" id="rain-meter-value">-%</div>
                         </div>
                         <p class="rain-meter-text" id="rain-meter-text">ডেটা লোড হচ্ছে...</p>
-                    </div>
-
-                    <!-- ===== Update Info ===== -->
-                    <div class="update-info">
-                        <span id="last-update">সর্বশেষ আপডেট: -</span>
-                        <button class="btn-refresh" onclick="fetchWeatherData()" title="রিফ্রেশ করুন">
-                            <i class="fa-solid fa-arrows-rotate"></i>
-                        </button>
                     </div>
                 </div>
             </div>
@@ -304,7 +286,35 @@
                     </div>
                 </div>
 
-                <!-- 2. In-App Updates -->
+                <!-- 2. Audio Alert & Voice Preferences -->
+                <div class="settings-card audio-settings-card">
+                    <div class="settings-card-header">
+                        <span class="card-header-icon audio-header-icon"><i class="fa-solid fa-bullhorn"></i></span>
+                        <div>
+                            <h3>অডিও এলার্ট ও ভয়েস</h3>
+                            <p class="settings-card-sub">বাংলায় স্বয়ংক্রিয় বৃষ্টির আগাম ভয়েস বার্তা</p>
+                        </div>
+                    </div>
+
+                    <div class="settings-alert-list">
+                        <div class="settings-alert-item">
+                            <span class="alert-item-label">
+                                <i class="fa-solid fa-volume-high" style="color: #60a5fa;"></i>
+                                <span>অডিও নোটিফিকেশন এলার্ট</span>
+                            </span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="audio-toggle" checked onchange="toggleAudio()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <button class="btn-test-audio-modal" onclick="testAudio()">
+                        <i class="fa-solid fa-play" style="margin-right: 6px;"></i> এখনই অডিও পূর্বাভাস শুনুন
+                    </button>
+                </div>
+
+                <!-- 3. In-App Updates -->
                 <div class="settings-card update-settings-card">
                     <div class="settings-card-header">
                         <span class="card-header-icon update-header-icon"><i class="fa-solid fa-cloud-arrow-down"></i></span>

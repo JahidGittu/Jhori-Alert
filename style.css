@@ -485,6 +485,54 @@ body {
     text-overflow: ellipsis;
 }
 
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.header-update-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    font-weight: 500;
+    transition: all 0.2s ease;
+}
+
+.header-update-badge:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #f1f5f9;
+}
+
+.btn-refresh-header {
+    background: transparent;
+    border: none;
+    color: #60a5fa;
+    cursor: pointer;
+    font-size: 13px;
+    padding: 2px 4px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.4s ease, color 0.2s ease;
+}
+
+.btn-refresh-header:hover {
+    color: #93c5fd;
+    transform: rotate(90deg);
+}
+
+.btn-refresh-header:active {
+    transform: rotate(180deg) scale(0.9);
+}
+
 .btn-icon-only {
     width: 44px;
     height: 44px;
@@ -499,6 +547,7 @@ body {
     justify-content: center;
     transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     border: 1px solid rgba(255, 255, 255, 0.08);
+    flex-shrink: 0;
 }
 
 .btn-icon-only:hover {
@@ -2175,6 +2224,35 @@ body {
     }
 }
 
+.btn-test-audio-modal {
+    width: 100%;
+    margin-top: 12px;
+    padding: 11px 16px;
+    background: linear-gradient(135deg, rgba(59, 130, 246, 0.15), rgba(139, 92, 246, 0.15));
+    border: 1px solid rgba(96, 165, 250, 0.3);
+    color: #93c5fd;
+    border-radius: 12px;
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+}
+
+.btn-test-audio-modal:hover {
+    background: linear-gradient(135deg, rgba(59, 130, 246, 0.25), rgba(139, 92, 246, 0.25));
+    color: #ffffff;
+    border-color: rgba(96, 165, 250, 0.5);
+}
+
+.audio-header-icon {
+    background: rgba(59, 130, 246, 0.15) !important;
+    color: #60a5fa !important;
+}
+
 /* ============================================
    Desktop & Tablet Premium Widget Dashboard
    ============================================ */
@@ -2212,13 +2290,14 @@ body {
     }
 
     .main-header {
-        padding: 12px 0;
+        padding: 10px 0;
         background: rgba(10, 15, 29, 0.9);
+        width: 100%;
     }
 
     .main-header-inner {
-        max-width: 1240px;
-        padding: 0 24px;
+        max-width: 100%;
+        padding: 0 28px;
     }
 
     .header-location {
@@ -2226,10 +2305,10 @@ body {
         font-size: 13px;
     }
 
-    /* Main 2-Column Dashboard Grid */
+    /* Main Full-Width 2-Column Dashboard Grid */
     .main-content {
-        max-width: 1240px;
-        padding: 18px 24px 40px;
+        max-width: 100%;
+        padding: 16px 28px 36px;
         gap: 16px;
     }
 
@@ -2257,7 +2336,7 @@ body {
 
     /* Compact Widget Cards that Fit Inside Viewport */
     .current-weather-card {
-        padding: 20px 22px;
+        padding: 18px 22px;
         border-radius: 20px;
         background: linear-gradient(145deg, rgba(17, 24, 39, 0.85) 0%, rgba(30, 41, 59, 0.6) 100%);
         box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
@@ -2272,7 +2351,7 @@ body {
 
     .current-weather-main {
         gap: 18px;
-        margin: 14px 0 16px;
+        margin: 10px 0 14px;
     }
 
     .weather-icon-large {
@@ -2292,8 +2371,8 @@ body {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
         gap: 8px;
-        margin-top: 14px;
-        padding-top: 14px;
+        margin-top: 12px;
+        padding-top: 12px;
     }
 
     .detail-item {
@@ -2323,14 +2402,8 @@ body {
         border-radius: 12px;
     }
 
-    .audio-card {
-        padding: 16px 20px;
-        border-radius: 18px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
     .rain-forecast-card {
-        padding: 20px 22px;
+        padding: 18px 22px;
         border-radius: 20px;
         border: 1px solid rgba(255, 255, 255, 0.08);
         background: linear-gradient(145deg, rgba(17, 24, 39, 0.85) 0%, rgba(15, 23, 42, 0.75) 100%);
@@ -2344,7 +2417,7 @@ body {
     }
 
     .rain-timeline {
-        max-height: 280px;
+        max-height: 240px;
         padding-right: 6px;
     }
 
@@ -2352,16 +2425,6 @@ body {
         padding: 18px 20px;
         border-radius: 18px;
         border: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .update-info {
-        width: 100%;
-        margin-top: 0;
-        padding: 12px 16px;
-        border-radius: 14px;
-        background: rgba(255, 255, 255, 0.02);
-        border: 1px solid rgba(255, 255, 255, 0.04);
-        font-size: 12px;
     }
 
     .setup-container {
@@ -2388,14 +2451,12 @@ body {
 /* Extra Large Screens (1440px+) */
 @media (min-width: 1440px) {
     .main-header-inner {
-        max-width: 1360px;
-        padding: 0 32px;
+        padding: 0 36px;
     }
 
     .main-content {
-        max-width: 1360px;
+        padding: 18px 36px 40px;
         gap: 20px;
-        padding: 20px 32px 48px;
     }
 
     .dashboard-grid {

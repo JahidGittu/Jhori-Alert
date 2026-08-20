@@ -766,12 +766,32 @@ function loadAlertSettings() {
             appState.alertSettings = JSON.parse(saved);
         } catch (e) { }
     }
+    const savedAudio = localStorage.getItem('jhori_audio_enabled');
+    if (savedAudio !== null) {
+        try {
+            appState.audioEnabled = JSON.parse(savedAudio);
+            const toggle = document.getElementById('audio-toggle');
+            if (toggle) toggle.checked = appState.audioEnabled;
+        } catch (e) { }
+    }
     syncAlertSettingsToModal();
 }
 
 function saveAlertSettings() {
     localStorage.setItem('jhori_alert_settings', JSON.stringify(appState.alertSettings));
     syncAlertSettingsToSW();
+}
+
+function toggleAudio() {
+    const audioToggle = document.getElementById('audio-toggle');
+    if (audioToggle) {
+        appState.audioEnabled = audioToggle.checked;
+        localStorage.setItem('jhori_audio_enabled', JSON.stringify(appState.audioEnabled));
+    }
+}
+
+function testAudio() {
+    speakForecast();
 }
 
 // ============ Notifications ============
