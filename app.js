@@ -332,6 +332,8 @@ function saveAndStart() {
     localStorage.setItem('jhori_location', JSON.stringify(appState.location));
     // Clear old weather cache to get fresh data for new location
     localStorage.removeItem('jhori_weather_cache');
+    // Sync location to Service Worker for background alerts
+    syncLocationToSW();
     startWithLocation();
 }
 
@@ -339,6 +341,80 @@ function showSetup() {
     showScreen('setup-screen');
     if (appState.checkInterval) clearInterval(appState.checkInterval);
 }
+
+// ============ Service Worker Communication ============
+function syncLocationToSW() {
+    if (!appState.location) return;
+    
+    // Method 1: postMessage to SW
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({
+            type: 'SAVE_LOCATION',
+            location: appState.location
+        });
+        console.log('Synced location to SW:', appState.location.upazila || appState.location.name);
+    }
+    
+    // Method 2: Also save via Cache API (SW can read this even if not active)
+    if ('caches' in window) {
+        caches.open('jhori-data-store').then(cache => {
+            const response = new Response(JSON.stringify(appState.location), {
+                headers: { 'Content-Type': 'application/json' }
+            });
+            cache.put(new Request('/_data/jhori-location-data'), response);
+        });
+    }
+}
+
+function syncAlertSettingsToSW() {
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({
+            type: 'SAVE_ALERT_SETTINGS',
+            settings: appState.alertSettings
+        });
+    }
+    // Also save via Cache API
+    if ('caches' in window) {
+        caches.open('jhori-data-store').then(cache => {
+            const response = new Response(JSON.stringify(appState.alertSettings), {
+                headers: { 'Content-Type': 'application/json' }
+            });
+            cache.put(new Request('/_data/jhori-alert-state'), response);
+        });
+    }
+}
+
+// Listen for messages from Service Worker (rain alerts while app is open)
+if (navigator.serviceWorker) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+        if (event.data.type === 'RAIN_ALERT') {
+            console.log('Rain alert from SW:', event.data.body);
+            // Play audio alert if app is in foreground
+            if (appState.audioEnabled && document.visibilityState === 'visible') {
+                speakBangla(event.data.body);
+            }
+        }
+        if (event.data.type === 'ALERT_CLICKED') {
+            // User clicked notification, refresh data
+            fetchWeatherData();
+        }
+    });
+}
+
+// When app goes to background, tell SW to start checking
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+        // App going to background - ensure SW knows to check
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+            navigator.serviceWorker.controller.postMessage({ type: 'START_BACKGROUND_CHECK' });
+        }
+    } else if (document.visibilityState === 'visible') {
+        // App coming to foreground - refresh data
+        if (appState.location) {
+            fetchWeatherData();
+        }
+    }
+});
 
 // ============ Alert Settings ============
 function loadAlertSettings() {
@@ -360,16 +436,24 @@ function saveAlertSettings() {
         alert60: document.getElementById('alert-60').checked
     };
     localStorage.setItem('jhori_alert_settings', JSON.stringify(appState.alertSettings));
+    // Sync to Service Worker
+    syncAlertSettingsToSW();
 }
 
 // ============ Notifications ============
 function checkNotificationSupport() {
     if ('Notification' in window) {
         const permDiv = document.getElementById('notification-permission');
+        const statusDiv = document.getElementById('notification-status');
         if (Notification.permission === 'default') {
-            permDiv.style.display = 'block';
+            if (permDiv) permDiv.style.display = 'block';
+            if (statusDiv) statusDiv.style.display = 'none';
+        } else if (Notification.permission === 'granted') {
+            if (permDiv) permDiv.style.display = 'none';
+            if (statusDiv) statusDiv.style.display = 'flex';
         } else {
-            permDiv.style.display = 'none';
+            if (permDiv) permDiv.style.display = 'none';
+            if (statusDiv) statusDiv.style.display = 'none';
         }
     }
 }
@@ -377,8 +461,20 @@ function checkNotificationSupport() {
 function requestNotificationPermission() {
     if ('Notification' in window) {
         Notification.requestPermission().then(perm => {
+            const permDiv = document.getElementById('notification-permission');
+            const statusDiv = document.getElementById('notification-status');
             if (perm === 'granted') {
-                document.getElementById('notification-permission').style.display = 'none';
+                if (permDiv) permDiv.style.display = 'none';
+                if (statusDiv) statusDiv.style.display = 'flex';
+                // Trigger SW to start background checks
+                if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+                    navigator.serviceWorker.controller.postMessage({ type: 'START_BACKGROUND_CHECK' });
+                }
+                // Sync location and settings
+                syncLocationToSW();
+                syncAlertSettingsToSW();
+            } else {
+                if (permDiv) permDiv.style.display = 'none';
             }
         });
     }
@@ -1273,8 +1369,14 @@ function startPeriodicCheck() {
     appState.checkInterval = setInterval(() => fetchWeatherData(), 5 * 60 * 1000);
 }
 
-// ============ Preload voices ============
-if ('speechSynthesis' in window) {
-    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
-    window.speechSynthesis.getVoices();
-}
+// ============ Auto-sync on load ============
+// When page loads with saved location, sync to SW
+window.addEventListener('load', () => {
+    if (appState.location) {
+        // Slight delay to ensure SW is ready
+        setTimeout(() => {
+            syncLocationToSW();
+            syncAlertSettingsToSW();
+        }, 2000);
+    }
+});

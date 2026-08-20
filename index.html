@@ -214,9 +214,16 @@
                     </label>
                 </div>
                 <div class="notification-permission" id="notification-permission" style="display:none;">
-                    <button class="btn-notification" onclick="requestNotificationPermission()">
-                        🔔 ব্রাউজার নোটিফিকেশন চালু করুন
+                    <div class="notification-explain">
+                        <p class="notif-explain-text">📱 <strong>অ্যাপ বন্ধ থাকলেও</strong> বৃষ্টির এলার্ট পেতে নোটিফিকেশন চালু করুন</p>
+                    </div>
+                    <button class="btn-notification btn-notification-large" onclick="requestNotificationPermission()">
+                        🔔 নোটিফিকেশন চালু করুন — বৃষ্টির আগে জানান পাবেন
                     </button>
+                </div>
+                <div class="notification-status" id="notification-status" style="display:none;">
+                    <span class="notif-status-icon">✅</span>
+                    <span class="notif-status-text">ব্যাকগ্রাউন্ড এলার্ট চালু আছে</span>
                 </div>
             </div>
 
@@ -251,10 +258,40 @@
     <script src="data.js"></script>
     <script src="app.js"></script>
     <script>
+        // ============ Enhanced SW Registration with Periodic Sync ============
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('./sw.js')
-                    .then(reg => console.log('PWA Service Worker registered:', reg.scope))
+                    .then(async (reg) => {
+                        console.log('PWA Service Worker registered:', reg.scope);
+                        
+                        // Register Periodic Background Sync (Chromium-based browsers)
+                        if ('periodicSync' in reg) {
+                            try {
+                                const status = await navigator.permissions.query({ name: 'periodic-background-sync' });
+                                if (status.state === 'granted') {
+                                    await reg.periodicSync.register('weather-check', {
+                                        minInterval: 5 * 60 * 1000 // 5 minutes
+                                    });
+                                    console.log('Periodic sync registered: weather-check (5 min)');
+                                } else {
+                                    console.log('Periodic sync permission not granted, using fallback timer');
+                                }
+                            } catch (err) {
+                                console.warn('Periodic sync registration failed:', err);
+                            }
+                        }
+                        
+                        // Auto-request notification permission if not yet asked
+                        if ('Notification' in window && Notification.permission === 'default') {
+                            // Show the permission UI prominently
+                            const permDiv = document.getElementById('notification-permission');
+                            if (permDiv) permDiv.style.display = 'block';
+                        } else if ('Notification' in window && Notification.permission === 'granted') {
+                            const statusDiv = document.getElementById('notification-status');
+                            if (statusDiv) statusDiv.style.display = 'flex';
+                        }
+                    })
                     .catch(err => console.warn('SW registration failed:', err));
             });
         }
