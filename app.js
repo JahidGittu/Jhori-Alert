@@ -1671,53 +1671,81 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         `;
     });
 
-    // ============ Natural Bengali Weather Anchor Audio Script with Precise Dynamic Times ============
-    const earlyNightSegs = segments.filter(s => s.startIsToday && (s.groupKey === 'today_night' || s.groupKey === 'today_dawn'));
-    const daySegs = segments.filter(s => s.groupKey.includes('morning') || s.groupKey.includes('afternoon'));
+    // ============ Professional Chronological Weather Story Engine ============
+    let spokenBlocks = [];
+    let blocks = [];
+    let currentBlock = null;
 
-    let audioScript = `${locationName} এলাকার আগামী ২৪ ঘণ্টার সার্বিক আবহাওয়া। `;
+    // Group segments into logical daytime vs night blocks in true chronological order
+    segments.forEach((seg) => {
+        const isDay = seg.groupKey.includes('morning') || seg.groupKey.includes('afternoon');
+        const blockType = isDay ? 'day' : 'night';
 
-    if (earlyNightSegs.length) {
-        const startH = earlyNightSegs[0].startHour;
-        const endH = earlyNightSegs[earlyNightSegs.length - 1].endHour;
-        const timePhrase = (startH === endH) ? formatHourBangla(startH) : `${formatHourBangla(startH)} থেকে ${formatHourBangla(endH)} পর্যন্ত`;
-        const minTemp = Math.round(Math.min(...earlyNightSegs.flatMap(s => s.temps)));
-        audioScript += `আজ ${timePhrase} তাপমাত্রা থাকবে প্রায় ${toBanglaNumber(minTemp)} ডিগ্রি সেলসিয়াস। `;
-    }
-
-    if (daySegs.length) {
-        const startH = daySegs[0].startHour;
-        const endH = daySegs[daySegs.length - 1].endHour;
-        const isToday = daySegs[0].startIsToday;
-        const dayTimePhrase = (isToday ? 'আজ ' : 'কাল ') + ((startH === endH) ? formatHourBangla(startH) : `${formatHourBangla(startH)} থেকে ${formatHourBangla(endH)} পর্যন্ত`);
-
-        const dayClouds = daySegs.flatMap(s => s.clouds);
-        const dayHumids = daySegs.flatMap(s => s.humids);
-        const dayPrecips = daySegs.flatMap(s => s.precips);
-        const rawDayCloud = Math.round(dayClouds.reduce((a, b) => a + b, 0) / dayClouds.length);
-        const avgDayHum = Math.round(dayHumids.reduce((a, b) => a + b, 0) / dayHumids.length);
-        const maxDayPrecip = Math.max(...dayPrecips);
-        let adjDayCloud = rawDayCloud;
-        if (maxDayPrecip < 0.3 && avgDayHum >= 70) {
-            adjDayCloud = Math.max(rawDayCloud - Math.round((avgDayHum - 70) * 2.0), 10);
+        if (!currentBlock || currentBlock.type !== blockType || currentBlock.isToday !== seg.startIsToday) {
+            if (currentBlock) blocks.push(currentBlock);
+            currentBlock = {
+                type: blockType,
+                isToday: seg.startIsToday,
+                segments: [seg],
+                startHour: seg.startHour,
+                endHour: seg.endHour
+            };
+        } else {
+            currentBlock.segments.push(seg);
+            currentBlock.endHour = seg.endHour;
         }
-        let dayCloudDesc = 'আংশিক মেঘলা';
-        if (adjDayCloud < 30) dayCloudDesc = 'পরিষ্কার ও রৌদ্রোজ্জ্বল';
-        else if (adjDayCloud < 50) dayCloudDesc = 'রোদ ও হালকা মেঘলা';
-        else if (adjDayCloud < 80) dayCloudDesc = 'আংশিক মেঘলা';
-        else dayCloudDesc = 'মেঘাচ্ছন্ন';
+    });
+    if (currentBlock) blocks.push(currentBlock);
 
-        const maxDayTemp = Math.round(Math.max(...daySegs.flatMap(s => s.temps)));
-        const maxDayFeels = Math.round(Math.max(...daySegs.flatMap(s => s.feels)));
+    // Build speech blocks in true chronological order
+    blocks.forEach((blk) => {
+        const segs = blk.segments;
+        const startH = blk.startHour;
+        const endH = blk.endHour;
+        const prefix = blk.isToday ? 'আজ ' : 'কাল ';
+        const timePhrase = prefix + ((startH === endH) ? formatHourBangla(startH) : (formatHourBangla(startH) + ' থেকে ' + formatHourBangla(endH) + ' পর্যন্ত'));
 
-        audioScript += `${dayTimePhrase} আকাশ মূলত ${dayCloudDesc} থাকবে এবং তাপমাত্রা বেড়ে সর্বোচ্চ ${toBanglaNumber(maxDayTemp)} ডিগ্রি (অনুভূত ${toBanglaNumber(maxDayFeels)} ডিগ্রি) হতে পারে। `;
-    }
+        const allTemps = segs.flatMap(s => s.temps);
+        const allFeels = segs.flatMap(s => s.feels);
+        const allClouds = segs.flatMap(s => s.clouds);
+        const allHumids = segs.flatMap(s => s.humids);
+        const allPrecips = segs.flatMap(s => s.precips);
 
+        const minT = Math.round(Math.min(...allTemps));
+        const maxT = Math.round(Math.max(...allTemps));
+        const maxF = Math.round(Math.max(...allFeels));
+        const maxP = Math.max(...allPrecips);
+
+        const rawC = Math.round(allClouds.reduce((a, b) => a + b, 0) / allClouds.length);
+        const avgH = Math.round(allHumids.reduce((a, b) => a + b, 0) / allHumids.length);
+
+        let adjC = rawC;
+        if (maxP < 0.3 && avgH >= 70) {
+            adjC = Math.max(rawC - Math.round((avgH - 70) * 2.0), 10);
+        }
+
+        let skyDesc = 'আংশিক মেঘলা';
+        if (adjC < 30) skyDesc = (blk.type === 'night') ? 'পরিষ্কার' : 'পরিষ্কার ও রৌদ্রোজ্জ্বল';
+        else if (adjC < 50) skyDesc = (blk.type === 'night') ? 'প্রায় পরিষ্কার' : 'রোদ ও হালকা মেঘলা';
+        else if (adjC < 80) skyDesc = 'আংশিক মেঘলা';
+        else skyDesc = 'মেঘাচ্ছন্ন';
+
+        if (blk.type === 'night') {
+            spokenBlocks.push(timePhrase + ' আকাশ মূলত ' + skyDesc + ' থাকবে এবং তাপমাত্রা কমে প্রায় ' + toBanglaNumber(minT) + ' ডিগ্রি সেলসিয়াস হতে পারে।');
+        } else {
+            const feelPhrase = maxF > maxT + 2 ? ' (অনুভূত ' + toBanglaNumber(maxF) + ' ডিগ্রি)' : '';
+            spokenBlocks.push(timePhrase + ' আকাশ ' + skyDesc + ' থাকবে এবং সর্বোচ্চ তাপমাত্রা বেড়ে ' + toBanglaNumber(maxT) + ' ডিগ্রি' + feelPhrase + ' হতে পারে।');
+        }
+    });
+
+    let audioScript = locationName + ' এলাকার আগামী ২৪ ঘণ্টার সার্বিক আবহাওয়া। ' + spokenBlocks.join(' ');
+
+    // Rain summary sentence
     if (hasAnyRain24h) {
         const firstRain = rainSegments[0];
         const rainStart = formatHourBangla(firstRain.startHour);
         const rainEnd = formatHourBangla(firstRain.endHour);
-        const rainTimeRange = (firstRain.startIsToday ? 'আজ ' : 'কাল ') + (firstRain.startHour === firstRain.endHour ? rainStart : `${rainStart} থেকে ${rainEnd} এর মধ্যে`);
+        const rainTimeRange = (firstRain.startIsToday ? 'আজ ' : 'কাল ') + (firstRain.startHour === firstRain.endHour ? rainStart : (rainStart + ' থেকে ' + rainEnd + ' এর মধ্যে'));
 
         const maxRainPrecip = Math.max(...firstRain.precips);
         const hasThunder = firstRain.codes.some(c => c >= 95);
@@ -1726,9 +1754,9 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         else if (maxRainPrecip >= 5.0) rainTypeSpoken = 'ভারী বৃষ্টির';
         else if (maxRainPrecip >= 1.0) rainTypeSpoken = 'মাঝারি বৃষ্টির';
 
-        audioScript += `তবে ${rainTimeRange} এলাকায় ${rainTypeSpoken} সম্ভাবনা রয়েছে। বাকি সময় আবহাওয়া মূলত শুষ্ক থাকবে।`;
+        audioScript += ' বৃষ্টির ক্ষেত্রে ' + rainTimeRange + ' এলাকায় ' + rainTypeSpoken + ' সম্ভাবনা রয়েছে। বাকি সময় আবহাওয়া মূলত শুষ্ক থাকবে।';
     } else {
-        audioScript += `আগামী ২৪ ঘণ্টায় এই এলাকায় বৃষ্টির কোনো সম্ভাবনা নেই, আবহাওয়া মূলত স্বাভাবিক ও শুষ্ক থাকবে।`;
+        audioScript += ' আগামী ২৪ ঘণ্টায় এই এলাকায় কোনো বৃষ্টির সম্ভাবনা নেই, আবহাওয়া শুষ্ক থাকবে।';
     }
 
     return {
