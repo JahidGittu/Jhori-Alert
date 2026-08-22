@@ -1173,8 +1173,9 @@ function updateUI(data) {
     const elHum = document.getElementById('humidity'); if (elHum) elHum.textContent = toBanglaNumber(Math.round(current.relative_humidity_2m)) + '%';
     const elWind = document.getElementById('wind-speed'); if (elWind) elWind.textContent = toBanglaNumber(Math.round(current.windspeed_10m)) + ' কি.মি.';
     
-    // Display precipitation accurately
-    const displayPrecip = current.precipitation || 0;
+    // Display precipitation accurately (Trace moisture / condensation < 0.2mm is 0.0 mm dry ground)
+    const rawPrecip = current.precipitation || 0;
+    const displayPrecip = rawPrecip >= 0.2 ? rawPrecip : 0;
     const elPrecip = document.getElementById('precipitation'); if (elPrecip) elPrecip.textContent = toBanglaNumber(displayPrecip.toFixed(1)) + ' মি.মি.';
 
     updateHourlyForecast(hourly);
