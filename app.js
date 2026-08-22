@@ -1413,6 +1413,7 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const precip = hourly.precipitation[i] || 0;
         const cloud = (hourly.cloudcover && hourly.cloudcover[i] !== undefined) ? hourly.cloudcover[i] : 50;
         const code = hourly.weathercode[i];
+        const hum = (hourly.relative_humidity_2m && hourly.relative_humidity_2m[i] !== undefined) ? hourly.relative_humidity_2m[i] : 70;
 
         let segType = '';
         let segTitle = '';
@@ -1462,7 +1463,8 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
                 probs: [prob],
                 precips: [precip],
                 clouds: [cloud],
-                codes: [code]
+                codes: [code],
+                humids: [hum]
             };
         } else {
             curSegment.endHour = h;
@@ -1473,6 +1475,7 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             curSegment.precips.push(precip);
             curSegment.clouds.push(cloud);
             curSegment.codes.push(code);
+            curSegment.humids.push(hum);
         }
     }
     if (curSegment) segments.push(curSegment);
@@ -1486,8 +1489,16 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const maxFeels = Math.round(Math.max(...seg.feels));
         const maxProb = Math.max(...seg.probs);
         const maxPrecip = Math.max(...seg.precips);
-        const avgCloud = Math.round(seg.clouds.reduce((a, b) => a + b, 0) / seg.clouds.length);
+        const rawAvgCloud = Math.round(seg.clouds.reduce((a, b) => a + b, 0) / seg.clouds.length);
+        const avgHumidity = Math.round(seg.humids.reduce((a, b) => a + b, 0) / seg.humids.length);
         const hasThunder = seg.codes.some(c => c >= 95);
+
+        // Apply tropical humidity correction to forecast cloud state
+        let avgCloud = rawAvgCloud;
+        if (maxPrecip < 0.3 && avgHumidity >= 70) {
+            const correction = Math.round((avgHumidity - 70) * 1.5);
+            avgCloud = Math.max(rawAvgCloud - correction, 10);
+        }
 
         const startStr = formatHourBangla(seg.startHour);
         const endStr = formatHourBangla(seg.endHour);
@@ -1539,8 +1550,10 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             spokenRain = 'বৃষ্টির সম্ভাবনা নেই।';
         }
 
-        // Adjust icon to match ACTUAL rain, NOT probability
-        let cardIcon = seg.icon;
+        // Recalculate icon with humidity-corrected cloud
+        const isNightSegment = seg.startHour >= 18 || seg.startHour < 6;
+        let cardIcon = isNightSegment ? '🌙' : (avgCloud < 40 ? '☀️' : (avgCloud < 75 ? '⛅' : '☁️'));
+        // Override with rain icon if actual precipitation
         if (hasThunder && maxPrecip >= 1.0) cardIcon = '⛈️';
         else if (maxPrecip >= 1.0) cardIcon = '🌧️';
         else if (maxPrecip >= 0.3) cardIcon = '🌦️';
