@@ -227,8 +227,9 @@ async function analyzeAndNotify(weatherData, location, settings) {
         const precip = hourly.precipitation[i] || 0;
         const code = hourly.weathercode[i];
 
-        // Only alert for real rain (prob >= 50% AND precip >= 0.5mm or thunderstorm)
-        if (prob < 50 || (precip < 0.5 && code < 95)) continue;
+        // CRITICAL: Only alert for REAL rain (precip >= 1.0mm).
+        // Probability alone is unreliable in Bangladesh — often 90%+ with 0mm actual rain.
+        if (precip < 1.0) continue;
 
         const rainType = getRainTypeSW(precip, code);
         const timeStr = formatHourBanglaSW(t.getHours());

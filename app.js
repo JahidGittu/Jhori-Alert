@@ -979,52 +979,58 @@ async function fetchWeatherData() {
 }
 
 // ============ Accurate Real-World Weather Interpretation ============
+// IMPORTANT: Open-Meteo weathercode 51 (drizzle) with precip <= 0.2mm is TRACE moisture — 
+// often just humidity condensation, NOT visible rain. Only show rain when precip >= 0.3mm.
 function getRealCurrentWeatherInfo(current, isNight) {
     const precip = current.precipitation || 0;
     const code = current.weathercode !== undefined ? current.weathercode : (current.weather_code || 0);
     const cloud = current.cloudcover !== undefined ? current.cloudcover : 80;
 
-    // 1. Thunderstorm Cases (Code 95+)
-    if (code >= 95) {
+    // 1. Thunderstorm Cases (Code 95+) — always trust these
+    if (code >= 95 && precip >= 0.3) {
         return {
             desc: "বজ্রবিদ্যুৎ সহ ঝড়-বৃষ্টি",
             icon: '<i class="fa-solid fa-cloud-bolt" style="color: #f59e0b;"></i>'
         };
     }
 
-    // 2. Heavy / Moderate Rain by Precipitation or Code
-    if (precip >= 5.0 || code === 65 || code === 82) {
+    // 2. Heavy / Moderate Rain — REQUIRE actual measurable precipitation
+    if (precip >= 5.0) {
         return {
             desc: "ভারী বৃষ্টিপাত",
             icon: '<i class="fa-solid fa-cloud-showers-heavy" style="color: #3b82f6;"></i>'
         };
     }
-    if (precip >= 1.0 || code === 63 || code === 81) {
+    if (precip >= 1.0) {
         return {
             desc: "মাঝারি বৃষ্টিপাত",
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>'
         };
     }
 
-    // 3. Light Rain / Rain Showers / Sunshower (রোদ-বৃষ্টি / গুঁড়ি গুঁড়ি বৃষ্টি / ছিটেফোঁটা)
-    if (code === 80) {
-        return {
-            desc: (cloud < 60 && !isNight) ? "রোদ ও ছিটেফোঁটা বৃষ্টি" : (isNight ? "হালকা বৃষ্টির ঝাপটা" : "ছিটেফোঁটা বৃষ্টি"),
-            icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
-        };
-    }
-    if (code === 51 || code === 53 || code === 55) {
-        return {
-            desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : "গুঁড়ি গুঁড়ি বৃষ্টি",
-            icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
-        };
-    }
-    if (code === 61 || precip > 0) {
+    // 3. Light Rain / Drizzle — ONLY if precip >= 0.3mm (real detectable rain)
+    if (precip >= 0.3) {
+        if (code === 80) {
+            return {
+                desc: (cloud < 60 && !isNight) ? "রোদ ও ছিটেফোঁটা বৃষ্টি" : (isNight ? "হালকা বৃষ্টির ঝাপটা" : "ছিটেফোঁটা বৃষ্টি"),
+                icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
+            };
+        }
+        if (code === 51 || code === 53 || code === 55) {
+            return {
+                desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : "গুঁড়ি গুঁড়ি বৃষ্টি",
+                icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
+            };
+        }
+        // Any other rain code with real precip
         return {
             desc: (cloud < 60 && !isNight) ? "রোদ ও হালকা বৃষ্টি" : "হালকা বৃষ্টি",
             icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
         };
     }
+
+    // Below this point: precip < 0.3mm — NO rain shown regardless of weathercode
+    // (WMO code 51 with 0.1mm = trace moisture, NOT visible drizzle)
 
     // 4. Fog
     if (code === 45 || code === 48) {
@@ -1090,52 +1096,24 @@ function updateUI(data) {
 }
 
 function getEffectiveWeatherInfo(code, prob, precip, isNight) {
-    if (code >= 95) {
-        return {
-            desc: "বজ্রবৃষ্টি",
-            icon: '<i class="fa-solid fa-cloud-bolt" style="color: #f59e0b;"></i>'
-        };
+    // Only show rain if precip is significant (>= 0.3mm)
+    if (precip >= 0.3) {
+        if (code >= 95) {
+            return { desc: "বজ্রবৃষ্টি", icon: '<i class="fa-solid fa-cloud-bolt" style="color: #f59e0b;"></i>' };
+        }
+        if (precip >= 5.0) {
+            return { desc: "ভারী বৃষ্টি", icon: '<i class="fa-solid fa-cloud-showers-heavy" style="color: #3b82f6;"></i>' };
+        }
+        if (precip >= 1.0) {
+            return { desc: "মাঝারি বৃষ্টি", icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>' };
+        }
+        return { desc: isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "হালকা বৃষ্টি", icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' };
     }
-    if (precip >= 5.0 || code === 65 || code === 82) {
-        return {
-            desc: "ভারী বৃষ্টি",
-            icon: '<i class="fa-solid fa-cloud-showers-heavy" style="color: #3b82f6;"></i>'
-        };
-    }
-    if (precip >= 1.0 || code === 63 || code === 81) {
-        return {
-            desc: "মাঝারি বৃষ্টি",
-            icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>'
-        };
-    }
-    if (code === 80) {
-        return {
-            desc: isNight ? "বৃষ্টির ঝাপটা" : "রোদ ও ছিটেফোঁটা",
-            icon: isNight ? '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>'
-        };
-    }
-    if (code === 51 || code === 53 || code === 55 || code === 61 || precip > 0 || (prob >= 35 && precip >= 0.2)) {
-        return {
-            desc: isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "ছিটেফোঁটা বৃষ্টি",
-            icon: isNight ? '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>'
-        };
-    }
-    if (code === 0) {
-        return {
-            desc: isNight ? "পরিষ্কার রাত" : "রৌদ্রোজ্জ্বল",
-            icon: isNight ? '<i class="fa-solid fa-moon"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>'
-        };
-    }
-    if (code === 1 || code === 2) {
-        return {
-            desc: "আংশিক মেঘলা",
-            icon: isNight ? '<i class="fa-solid fa-cloud-moon"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
-        };
-    }
-    return {
-        desc: "মেঘলা আকাশ",
-        icon: isNight ? '<i class="fa-solid fa-cloud-moon"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>'
-    };
+    
+    // No significant rain — show sky conditions
+    if (code === 0) return { desc: isNight ? "পরিষ্কার রাত" : "রৌদ্রোজ্জ্বল", icon: isNight ? '<i class="fa-solid fa-moon"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>' };
+    if (code === 1 || code === 2) return { desc: "আংশিক মেঘলা", icon: isNight ? '<i class="fa-solid fa-cloud-moon"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
+    return { desc: "মেঘলা আকাশ", icon: isNight ? '<i class="fa-solid fa-cloud-moon"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>' };
 }
 
 function updateHourlyForecast(hourly) {
@@ -1158,6 +1136,7 @@ function updateHourlyForecast(hourly) {
 
         const div = document.createElement('div');
         div.className = 'hour-item';
+        // Only mark rain likely if precip is also significant
         if (prob >= 60 && precip >= 1.0) div.classList.add('rain-likely');
         else if (prob >= 50 && precip >= 0.5) div.classList.add('rain-possible');
 
@@ -1181,7 +1160,8 @@ function updateRainMeter(hourly) {
     let maxPrecip = 0;
     for (let i = startIdx; i < Math.min(startIdx + 3, hourly.precipitation_probability.length); i++) {
         maxProb = Math.max(maxProb, hourly.precipitation_probability[i]);
-        maxPrecip = Math.max(maxPrecip, hourly.precipitation[i] || 0);
+        const p = hourly.precipitation[i] || 0;
+        maxPrecip = Math.max(maxPrecip, p);
     }
 
     const fill = document.getElementById('rain-meter-fill');
@@ -1192,25 +1172,34 @@ function updateRainMeter(hourly) {
     value.textContent = toBanglaNumber(maxProb) + '%';
 
     fill.className = 'rain-meter-fill';
-    if (maxProb < 10 && maxPrecip < 0.2) {
+
+    // CRITICAL FIX: Use ACTUAL precipitation as primary indicator.
+    // Open-Meteo probability is unreliable in Bangladesh — often 90%+ with 0mm rain.
+    if (maxPrecip < 0.3) {
+        if (maxProb >= 60) {
+            fill.classList.add('low');
+            text.textContent = 'বৃষ্টির সম্ভাবনা থাকলেও উল্লেখযোগ্য বৃষ্টিপাত আশা করা যাচ্ছে না।';
+            value.style.color = '#f59e0b';
+        } else {
+            fill.classList.add('low');
+            text.textContent = 'বৃষ্টির সম্ভাবনা কম। ছাতা নেওয়ার দরকার নেই।';
+            value.style.color = '#10b981';
+        }
+    } else if (maxPrecip < 1.0) {
         fill.classList.add('low');
-        text.textContent = 'আবহাওয়া শুষ্ক থাকবে। বৃষ্টির সম্ভাবনা নেই।';
+        text.textContent = 'হালকা বৃষ্টি হতে পারে। ছাতা রাখলে ভালো।';
         value.style.color = '#10b981';
-    } else if (maxProb < 35 && maxPrecip < 0.5) {
-        fill.classList.add('low');
-        text.textContent = 'হালকা ছিটেফোঁটার সামান্য সুযোগ থাকতে পারে।';
-        value.style.color = '#10b981';
-    } else if (maxProb < 60 && maxPrecip < 2.0) {
+    } else if (maxPrecip < 5.0) {
         fill.classList.add('medium');
         text.textContent = 'মাঝারি বৃষ্টি হতে পারে। সাথে ছাতা রাখুন।';
         value.style.color = '#f59e0b';
-    } else if (maxProb < 80) {
+    } else if (maxPrecip < 10.0) {
         fill.classList.add('high');
-        text.textContent = 'বৃষ্টির সম্ভাবনা বেশি! ছাতা নিয়ে বের হবেন।';
+        text.textContent = 'ভারী বৃষ্টির আশঙ্কা আছে! ছাতা নিয়ে বের হবেন।';
         value.style.color = '#f97316';
     } else {
         fill.classList.add('high');
-        text.textContent = 'ভারী বৃষ্টি হবে! নিরাপদ আশ্রয়ে থাকুন।';
+        text.textContent = 'অতি ভারী বৃষ্টি হবে! নিরাপদ আশ্রয়ে থাকুন।';
         value.style.color = '#ef4444';
     }
 }
@@ -1257,7 +1246,6 @@ function updateRainForecastTimeline(data) {
         const timeLabel = i === startIdx ? 'এখন' : formatHourBangla(h);
         const barWidth = Math.max(prob, 3);
 
-        // Only show millimeter amount if there is actual measurable precipitation (>= 0.5mm)
         let precipDisplay = '-';
         if (precip >= 0.5) {
             precipDisplay = toBanglaNumber(precip.toFixed(1)) + ' মি.মি.';
@@ -1274,7 +1262,6 @@ function updateRainForecastTimeline(data) {
         `;
         container.appendChild(item);
 
-        // Track real rain windows for summary & audio (prob >= 50% AND precip >= 0.5mm)
         if (prob >= 50 && precip >= 0.5) {
             if (!currentWindow) {
                 currentWindow = {
@@ -1378,7 +1365,6 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             segIcon = '🌙';
         }
 
-        // Merge contiguous night & dawn hours across midnight (e.g. 6 PM today to 5 AM tomorrow as "আজ রাত ও ভোর")
         let groupKey = segType;
         if ((segType === 'tomorrow_night' || segType === 'tomorrow_dawn') && curSegment && (curSegment.groupKey === 'today_night')) {
             groupKey = 'today_night';
@@ -1545,9 +1531,9 @@ function checkForRainAlert(data) {
         const prob = data.hourly.precipitation_probability[i];
         const precip = data.hourly.precipitation[i] || 0;
         const code = data.hourly.weathercode[i];
-        if (prob > maxProb) { maxProb = prob; alertHour = i - startIdx; }
-        maxPrecip = Math.max(maxPrecip, precip);
-        if (code >= 95) hasThunder = true;
+        if (precip > maxPrecip) { maxPrecip = precip; alertHour = i - startIdx; }
+        maxProb = Math.max(maxProb, prob);
+        if (code >= 95 && precip >= 1.0) hasThunder = true;
     }
 
     const banner = document.getElementById('alert-banner');
@@ -1557,34 +1543,36 @@ function checkForRainAlert(data) {
 
     let level = null, message = '';
 
-    if (hasThunder && maxProb >= 60) {
+    // CRITICAL: Require ACTUAL precipitation for alerts — probability alone is unreliable
+    if (hasThunder && maxPrecip >= 1.0) {
         level = 'high';
         alertIcon.textContent = '⛈️';
         alertTitle.textContent = '⚡ বজ্রঝড় সতর্কতা';
         const timeText = alertHour === 0 ? 'এখনই' : 'আগামী ' + toBanglaNumber(alertHour) + ' ঘন্টার মধ্যে';
         alertDesc.textContent = timeText + ' বজ্রসহ ভারী বৃষ্টি হতে পারে। নিরাপদ আশ্রয়ে থাকুন।';
         message = 'সতর্কতা! ' + timeText + ' বজ্রসহ ভারী বৃষ্টি হতে পারে। নিরাপদ আশ্রয়ে থাকুন।';
-    } else if (maxProb >= 70 && maxPrecip >= 5) {
+    } else if (maxPrecip >= 5.0) {
         level = 'high';
         alertIcon.textContent = '🌧️';
         alertTitle.textContent = '🔴 ভারী বৃষ্টি';
         const timeText = alertHour === 0 ? 'এখনই' : 'আগামী ' + toBanglaNumber(alertHour) + ' ঘন্টার মধ্যে';
-        alertDesc.textContent = timeText + ' ভারী বৃষ্টি হবে। সম্ভাবনা ' + toBanglaNumber(maxProb) + '%।';
+        alertDesc.textContent = timeText + ' ভারী বৃষ্টি হবে। আনুমানিক ' + toBanglaNumber(maxPrecip.toFixed(1)) + ' মি.মি.।';
         message = timeText + ' ভারী বৃষ্টি হবে। ছাতা নিয়ে বের হবেন।';
-    } else if (maxProb >= 50 && maxPrecip >= 0.5) {
+    } else if (maxPrecip >= 1.0) {
         level = 'medium';
         alertIcon.textContent = '🌦️';
         alertTitle.textContent = '🟡 বৃষ্টির সম্ভাবনা';
         const timeText = alertHour === 0 ? 'এখনই' : 'আগামী ' + toBanglaNumber(alertHour) + ' ঘন্টার মধ্যে';
-        alertDesc.textContent = timeText + ' বৃষ্টি হতে পারে। সম্ভাবনা ' + toBanglaNumber(maxProb) + '%।';
+        alertDesc.textContent = timeText + ' বৃষ্টি হতে পারে। আনুমানিক ' + toBanglaNumber(maxPrecip.toFixed(1)) + ' মি.মি.।';
         message = timeText + ' বৃষ্টি হতে পারে। ছাতা রাখুন সাথে।';
-    } else if (maxProb >= 40 && maxPrecip >= 0.5) {
+    } else if (maxPrecip >= 0.5) {
         level = 'low';
         alertIcon.textContent = '🌤️';
         alertTitle.textContent = '🟢 সামান্য সম্ভাবনা';
         alertDesc.textContent = 'হালকা বৃষ্টির সামান্য সম্ভাবনা আছে।';
         message = '';
     }
+    // If maxPrecip < 0.5 — NO alert, regardless of probability
 
     if (level) {
         banner.className = 'alert-banner alert-' + level;
@@ -1620,7 +1608,11 @@ function checkTimedAlerts(data) {
         const prob = hourly.precipitation_probability[i];
         const precip = hourly.precipitation[i] || 0;
         const code = hourly.weathercode[i];
-        if (prob < 50 || (precip < 0.5 && code < 95)) continue;
+        
+        // CRITICAL: Require ACTUAL precipitation >= 1.0mm for timed alerts.
+        // Probability alone is unreliable in Bangladesh — 90%+ prob with 0mm rain is common.
+        if (precip < 1.0) continue;
+        
         const rainType = getRainType(precip, code);
         const timeStr = formatHourBangla(t.getHours());
 
