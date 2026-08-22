@@ -1,4 +1,4 @@
-// ============================================
+﻿// ============================================
 // ঝড়ি এলার্ট - মূল অ্যাপ্লিকেশন লজিক
 // ============================================
 
@@ -1040,24 +1040,36 @@ function getRealCurrentWeatherInfo(current, isNight) {
         };
     }
 
-    // 5. Cloud / Sun Conditions
-    // Code 3 or cloud >= 65 is strictly OVERCAST (No sun)
-    if (code === 3 || cloud >= 65) {
+    // 5. Cloud / Sun Conditions — Tropical Bangladesh correction:
+    // Open-Meteo inflates cloudcover in humid tropical regions.
+    // 65-75% cloudcover often = bright sunshine in BD during monsoon.
+    
+    // Cloud >= 80 = genuinely OVERCAST (no sun visible)
+    if (cloud >= 80) {
         return {
-            desc: isNight ? "মেঘলা রাত" : (cloud >= 85 ? "মেঘাচ্ছন্ন আকাশ" : "মেঘলা আকাশ"),
+            desc: isNight ? "ঘন মেঘলা রাত" : (cloud >= 90 ? "মেঘাচ্ছন্ন আকাশ" : "ঘন মেঘলা আকাশ"),
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>'
         };
     }
 
-    // Code 2 or cloud 30-64% is PARTLY CLOUDY
-    if (code === 2 || cloud >= 30) {
+    // Code 3 (overcast) with cloud 65-79% = partly cloudy (model disagrees with ground truth)
+    // Cloud 50-79% = আংশিক মেঘলা
+    if (code === 3 || cloud >= 50) {
         return {
-            desc: isNight ? "আংশিক মেঘলা রাত" : "আংশিক মেঘলা",
+            desc: isNight ? "আংশিক মেঘলা রাত" : "আংশিক মেঘলা ও রোদ",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
         };
     }
 
-    // Code 0/1 or cloud < 30% is CLEAR / SUNNY
+    // Code 2 or cloud 25-49% = mostly sunny
+    if (code === 2 || cloud >= 25) {
+        return {
+            desc: isNight ? "প্রায় পরিষ্কার রাত" : "রোদ ও হালকা মেঘ",
+            icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #e2e8f0;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
+        };
+    }
+
+    // Code 0/1 or cloud < 25% is CLEAR / SUNNY
     return {
         desc: isNight ? "পরিষ্কার রাত" : "রৌদ্রোজ্জ্বল ও পরিষ্কার আকাশ",
         icon: isNight ? '<i class="fa-solid fa-moon" style="color: #f3f4f6;"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>'
@@ -1168,23 +1180,30 @@ function updateRainMeter(hourly) {
     const value = document.getElementById('rain-meter-value');
     const text = document.getElementById('rain-meter-text');
 
-    fill.style.width = maxProb + '%';
-    value.textContent = toBanglaNumber(maxProb) + '%';
-
     fill.className = 'rain-meter-fill';
 
-    // CRITICAL FIX: Use ACTUAL precipitation as primary indicator.
-    // Open-Meteo probability is unreliable in Bangladesh — often 90%+ with 0mm rain.
+    // CRITICAL FIX: Show EFFECTIVE rain risk, not raw probability.
+    // Raw probability is unreliable in Bangladesh — 98% prob with 0mm rain is common.
+    // Calculate effective risk from actual precipitation amount.
+    let effectiveRisk;
+    if (maxPrecip >= 5.0) {
+        effectiveRisk = Math.max(maxProb, 85);
+    } else if (maxPrecip >= 1.0) {
+        effectiveRisk = Math.max(Math.round(maxProb * 0.8), 50);
+    } else if (maxPrecip >= 0.3) {
+        effectiveRisk = Math.max(Math.round(maxProb * 0.5), 25);
+    } else {
+        // No real precipitation — cap effective risk at 20% max
+        effectiveRisk = Math.min(Math.round(maxProb * 0.15), 20);
+    }
+
+    fill.style.width = effectiveRisk + '%';
+    value.textContent = toBanglaNumber(effectiveRisk) + '%';
+
     if (maxPrecip < 0.3) {
-        if (maxProb >= 60) {
-            fill.classList.add('low');
-            text.textContent = 'বৃষ্টির সম্ভাবনা থাকলেও উল্লেখযোগ্য বৃষ্টিপাত আশা করা যাচ্ছে না।';
-            value.style.color = '#f59e0b';
-        } else {
-            fill.classList.add('low');
-            text.textContent = 'বৃষ্টির সম্ভাবনা কম। ছাতা নেওয়ার দরকার নেই।';
-            value.style.color = '#10b981';
-        }
+        fill.classList.add('low');
+        text.textContent = 'বৃষ্টির সম্ভাবনা কম। ছাতা নেওয়ার দরকার নেই।';
+        value.style.color = '#10b981';
     } else if (maxPrecip < 1.0) {
         fill.classList.add('low');
         text.textContent = 'হালকা বৃষ্টি হতে পারে। ছাতা রাখলে ভালো।';
@@ -1446,28 +1465,29 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         let rainDesc = '';
         let spokenRain = '';
 
-        if (hasThunder && maxProb >= 50) {
-            rainDesc = `বজ্রসহ বৃষ্টির আশঙ্কা আছে (${toBanglaNumber(maxProb)}%)।`;
-            spokenRain = `বজ্রসহ বৃষ্টির আশঙ্কা রয়েছে।`;
-        } else if (maxProb >= 60 && maxPrecip >= 1.0) {
-            rainDesc = `মাঝারি বৃষ্টি হতে পারে (${toBanglaNumber(maxProb)}%), আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.।`;
-            spokenRain = `মাঝারি বৃষ্টি হতে পারে, সম্ভাবনা ${toBanglaNumber(maxProb)} শতাংশ।`;
-        } else if (maxProb >= 35 && maxPrecip >= 0.3) {
-            rainDesc = `হালকা ছিটেফোঁটার সম্ভাবনা (${toBanglaNumber(maxProb)}%)।`;
-            spokenRain = `হালকা ছিটেফোঁটার সম্ভাবনা রয়েছে।`;
-        } else if (maxProb >= 15) {
-            rainDesc = `স্থানীয়ভাবে হালকা ছিটেফোঁটার সামান্য সম্ভাবনা (${toBanglaNumber(maxProb)}%)।`;
-            spokenRain = `স্থানীয়ভাবে হালকা ছিটেফোঁটার সামান্য সুযোগ রয়েছে।`;
+        // CRITICAL: Precipitation amount is the PRIMARY indicator, NOT probability.
+        if (hasThunder && maxPrecip >= 1.0) {
+            rainDesc = `বজ্রসহ বৃষ্টির আশঙ্কা আছে (আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)।`;
+            spokenRain = `বজ্রসহ বৃষ্টির আশঙ্কা রয়েছে।`;
+        } else if (maxPrecip >= 5.0) {
+            rainDesc = `ভারী বৃষ্টি হতে পারে, আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.।`;
+            spokenRain = `ভারী বৃষ্টি হতে পারে।`;
+        } else if (maxPrecip >= 1.0) {
+            rainDesc = `মাঝারি বৃষ্টি হতে পারে, আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.।`;
+            spokenRain = `মাঝারি বৃষ্টি হতে পারে।`;
+        } else if (maxPrecip >= 0.3) {
+            rainDesc = `হালকা বৃষ্টি বা ছিটেফোঁটার সম্ভাবনা।`;
+            spokenRain = `হালকা বৃষ্টির সম্ভাবনা রয়েছে।`;
         } else {
             rainDesc = 'বৃষ্টির সম্ভাবনা নেই।';
             spokenRain = 'বৃষ্টির সম্ভাবনা নেই।';
         }
 
-        // Adjust icon to match actual rain & cloud
+        // Adjust icon to match ACTUAL rain, NOT probability
         let cardIcon = seg.icon;
-        if (hasThunder && maxProb >= 50) cardIcon = '⛈️';
-        else if (maxProb >= 60 && maxPrecip >= 1.0) cardIcon = '🌧️';
-        else if (maxProb >= 15) cardIcon = '🌦️';
+        if (hasThunder && maxPrecip >= 1.0) cardIcon = '⛈️';
+        else if (maxPrecip >= 1.0) cardIcon = '🌧️';
+        else if (maxPrecip >= 0.3) cardIcon = '🌦️';
 
         let cardText = `আকাশ ${cloudState} থাকবে। তাপমাত্রা ${tempRangeStr}`;
         if (maxFeels > maxTemp + 2) {
