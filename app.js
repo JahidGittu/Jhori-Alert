@@ -931,27 +931,111 @@ function sendBrowserNotification(title, body) {
     }
 }
 
-// ============ Weather API (Improved) ============
+// ============ Multi-Model Ensemble Weather Engine ============
+// Combines ECMWF (Europe), GFS (USA), and ICON (Germany) for state-of-the-art accuracy in Bangladesh
+function processMultiModelEnsemble(data) {
+    if (!data || !data.hourly) return data;
+    const models = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless'];
+    const rawHourly = data.hourly;
+    const len = rawHourly.time?.length || 0;
+
+    // If multi-model keys are absent, fallback gracefully to standard data
+    if (!rawHourly['temperature_2m_' + models[0]]) return data;
+
+    function avgArray(field, i) {
+        let sum = 0, count = 0;
+        for (const m of models) {
+            const val = rawHourly[field + '_' + m]?.[i];
+            if (val !== undefined && val !== null) {
+                sum += val;
+                count++;
+            }
+        }
+        return count > 0 ? (sum / count) : 0;
+    }
+
+    const processedHourly = {
+        time: rawHourly.time,
+        temperature_2m: [],
+        relative_humidity_2m: [],
+        apparent_temperature: [],
+        precipitation_probability: [],
+        precipitation: [],
+        windspeed_10m: [],
+        cloudcover: [],
+        weathercode: []
+    };
+
+    for (let i = 0; i < len; i++) {
+        processedHourly.temperature_2m.push(+avgArray('temperature_2m', i).toFixed(1));
+        processedHourly.relative_humidity_2m.push(Math.round(avgArray('relative_humidity_2m', i)));
+        processedHourly.apparent_temperature.push(+avgArray('apparent_temperature', i).toFixed(1));
+        processedHourly.precipitation_probability.push(Math.round(avgArray('precipitation_probability', i)));
+        processedHourly.precipitation.push(+avgArray('precipitation', i).toFixed(2));
+        processedHourly.windspeed_10m.push(+avgArray('windspeed_10m', i).toFixed(1));
+        processedHourly.cloudcover.push(Math.round(avgArray('cloudcover', i)));
+
+        const codes = models.map(m => rawHourly['weathercode_' + m]?.[i] ?? 0);
+        const precips = models.map(m => rawHourly['precipitation_' + m]?.[i] ?? 0);
+        const maxP = Math.max(...precips);
+        if (maxP >= 0.3) {
+            processedHourly.weathercode.push(Math.max(...codes));
+        } else {
+            // No significant rain -> take least pessimistic code (avoids false overcast)
+            processedHourly.weathercode.push(Math.min(...codes));
+        }
+    }
+
+    data.hourly = processedHourly;
+
+    // Calculate ensemble current from current hour index
+    const now = new Date();
+    let currentIdx = 0;
+    for (let i = 0; i < processedHourly.time.length; i++) {
+        if (new Date(processedHourly.time[i]) >= now) {
+            currentIdx = i;
+            break;
+        }
+    }
+
+    if (!data.current) data.current = {};
+    data.current.temperature_2m = processedHourly.temperature_2m[currentIdx];
+    data.current.relative_humidity_2m = processedHourly.relative_humidity_2m[currentIdx];
+    data.current.apparent_temperature = processedHourly.apparent_temperature[currentIdx];
+    data.current.precipitation = processedHourly.precipitation[currentIdx];
+    data.current.weathercode = processedHourly.weathercode[currentIdx];
+    data.current.windspeed_10m = processedHourly.windspeed_10m[currentIdx];
+    data.current.cloudcover = processedHourly.cloudcover[currentIdx];
+
+    return data;
+}
+
+// ============ Weather API (Multi-Model Ensemble) ============
 async function fetchWeatherData() {
     if (!appState.location) return;
 
     const { lat, lon } = appState.location;
 
-    // Use Open-Meteo with apparent_temperature and cloudcover for high accuracy
+    // Query 3 world-leading models: ECMWF (Europe), GFS (USA), ICON (Germany)
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
         `&hourly=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,precipitation,weathercode,windspeed_10m,cloudcover` +
         `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weathercode,windspeed_10m,cloudcover` +
+        `&models=ecmwf_ifs025,gfs_seamless,icon_seamless` +
         `&timezone=Asia/Dhaka&forecast_days=3`;
 
     try {
         const response = await fetch(url);
         if (!response.ok) throw new Error('API error: ' + response.status);
-        const data = await response.json();
+        let data = await response.json();
 
-        console.log('Weather data received:', {
+        // Process Multi-Model Ensemble
+        data = processMultiModelEnsemble(data);
+
+        console.log('Multi-Model Ensemble Weather data received:', {
             lat: data.latitude,
             lon: data.longitude,
             currentTemp: data.current?.temperature_2m,
+            currentCloud: data.current?.cloudcover,
             hourlyLength: data.hourly?.time?.length
         });
 
