@@ -1094,8 +1094,8 @@ function getRealCurrentWeatherInfo(current, isNight) {
     let adjustedCloud = cloud;
     if (precip < 0.3 && humidity >= 70) {
         // The higher the humidity with no rain, the more the model over-estimates clouds.
-        // Reduce cloudcover by up to 45% for very humid no-rain conditions.
-        const correction = Math.round((humidity - 70) * 1.5); // 70%→0, 80%→15, 90%→30, 100%→45
+        // BD reality: 77% humidity + 91% cloud + 0mm rain = actually partly sunny
+        const correction = Math.round((humidity - 70) * 2.0); // 70%→0, 77%→14, 80%→20, 90%→40
         adjustedCloud = Math.max(cloud - correction, 10);
     }
 
@@ -1106,7 +1106,7 @@ function getRealCurrentWeatherInfo(current, isNight) {
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>'
         };
     }
-    if (adjustedCloud >= 75) {
+    if (adjustedCloud >= 80) {
         return {
             desc: isNight ? "মেঘলা রাত" : "মেঘলা আকাশ",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>'
@@ -1496,7 +1496,7 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         // Apply tropical humidity correction to forecast cloud state
         let avgCloud = rawAvgCloud;
         if (maxPrecip < 0.3 && avgHumidity >= 70) {
-            const correction = Math.round((avgHumidity - 70) * 1.5);
+            const correction = Math.round((avgHumidity - 70) * 2.0);
             avgCloud = Math.max(rawAvgCloud - correction, 10);
         }
 
@@ -1526,7 +1526,7 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         }
 
         // Clear cloud state (no duplicate 'আকাশ' word)
-        let cloudState = avgCloud < 30 ? 'পরিষ্কার' : (avgCloud < 75 ? 'আংশিক মেঘলা' : 'মেঘলা');
+        let cloudState = avgCloud < 30 ? 'পরিষ্কার' : (avgCloud < 80 ? 'আংশিক মেঘলা' : 'মেঘলা');
         let tempRangeStr = minTemp === maxTemp ? `${toBanglaNumber(minTemp)}°C` : `${toBanglaNumber(minTemp)}° থেকে ${toBanglaNumber(maxTemp)}°C`;
 
         let rainDesc = '';
