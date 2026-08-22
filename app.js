@@ -1128,6 +1128,14 @@ function getEffectiveWeatherInfo(code, prob, precip, isNight) {
     return { desc: "মেঘলা আকাশ", icon: isNight ? '<i class="fa-solid fa-cloud-moon"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>' };
 }
 
+// Shared function: Calculate effective rain risk from raw probability + actual precipitation
+function getEffectiveRainRisk(prob, precip) {
+    if (precip >= 5.0) return Math.max(prob, 85);
+    if (precip >= 1.0) return Math.max(Math.round(prob * 0.8), 50);
+    if (precip >= 0.3) return Math.max(Math.round(prob * 0.5), 25);
+    return Math.min(Math.round(prob * 0.15), 20);
+}
+
 function updateHourlyForecast(hourly) {
     const container = document.getElementById('hourly-forecast');
     container.innerHTML = '';
@@ -1158,7 +1166,7 @@ function updateHourlyForecast(hourly) {
             <div class="hour-time">${timeLabel}</div>
             <div class="hour-icon">${info.icon}</div>
             <div class="hour-temp">${toBanglaNumber(temp)}°</div>
-            <div class="hour-rain ${prob >= 60 && precip >= 1.0 ? 'high' : ''}">${toBanglaNumber(prob)}%</div>
+            <div class="hour-rain ${prob >= 60 && precip >= 1.0 ? 'high' : ''}">${toBanglaNumber(getEffectiveRainRisk(prob, precip))}%</div>
         `;
         container.appendChild(div);
     }
@@ -1182,20 +1190,7 @@ function updateRainMeter(hourly) {
 
     fill.className = 'rain-meter-fill';
 
-    // CRITICAL FIX: Show EFFECTIVE rain risk, not raw probability.
-    // Raw probability is unreliable in Bangladesh — 98% prob with 0mm rain is common.
-    // Calculate effective risk from actual precipitation amount.
-    let effectiveRisk;
-    if (maxPrecip >= 5.0) {
-        effectiveRisk = Math.max(maxProb, 85);
-    } else if (maxPrecip >= 1.0) {
-        effectiveRisk = Math.max(Math.round(maxProb * 0.8), 50);
-    } else if (maxPrecip >= 0.3) {
-        effectiveRisk = Math.max(Math.round(maxProb * 0.5), 25);
-    } else {
-        // No real precipitation — cap effective risk at 20% max
-        effectiveRisk = Math.min(Math.round(maxProb * 0.15), 20);
-    }
+    const effectiveRisk = getEffectiveRainRisk(maxProb, maxPrecip);
 
     fill.style.width = effectiveRisk + '%';
     value.textContent = toBanglaNumber(effectiveRisk) + '%';
@@ -1263,7 +1258,8 @@ function updateRainForecastTimeline(data) {
         item.className = 'timeline-item ' + className;
 
         const timeLabel = i === startIdx ? 'এখন' : formatHourBangla(h);
-        const barWidth = Math.max(prob, 3);
+        const effectiveProb = getEffectiveRainRisk(prob, precip);
+        const barWidth = Math.max(effectiveProb, 3);
 
         let precipDisplay = '-';
         if (precip >= 0.5) {
@@ -1276,7 +1272,7 @@ function updateRainForecastTimeline(data) {
             <div class="timeline-bar-container">
                 <div class="timeline-bar ${level}" style="width: ${barWidth}%"></div>
             </div>
-            <div class="timeline-prob ${level}">${toBanglaNumber(prob)}%</div>
+            <div class="timeline-prob ${level}">${toBanglaNumber(getEffectiveRainRisk(prob, precip))}%</div>
             <div class="timeline-rain-amount">${precipDisplay}</div>
         `;
         container.appendChild(item);
@@ -2011,9 +2007,10 @@ function updateLiveClock() {
     const now = new Date();
     let h = now.getHours();
     const m = now.getMinutes();
+    const s = now.getSeconds();
     const ampm = h >= 12 ? 'PM' : 'AM';
     h = h % 12 || 12;
-    const timeStr = h + ':' + (m < 10 ? '0' : '') + m;
+    const timeStr = h + ':' + (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
 
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const dateStr = months[now.getMonth()] + ' ' + now.getDate() + ', ' + now.getFullYear();
