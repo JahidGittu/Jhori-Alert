@@ -1167,7 +1167,7 @@ function updateUI(data) {
     updateRainMeter(hourly);
 }
 
-function getEffectiveWeatherInfo(code, prob, precip, isNight) {
+function getEffectiveWeatherInfo(code, prob, precip, isNight, cloud, humidity) {
     // Only show rain if precip is significant (>= 0.3mm)
     if (precip >= 0.3) {
         if (code >= 95) {
@@ -1182,10 +1182,18 @@ function getEffectiveWeatherInfo(code, prob, precip, isNight) {
         return { desc: isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "হালকা বৃষ্টি", icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' };
     }
     
-    // No significant rain — show sky conditions
-    if (code === 0) return { desc: isNight ? "পরিষ্কার রাত" : "রৌদ্রোজ্জ্বল", icon: isNight ? '<i class="fa-solid fa-moon"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>' };
-    if (code === 1 || code === 2) return { desc: "আংশিক মেঘলা", icon: isNight ? '<i class="fa-solid fa-cloud-moon"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
-    return { desc: "মেঘলা আকাশ", icon: isNight ? '<i class="fa-solid fa-cloud-moon"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>' };
+    // No significant rain — apply humidity correction for sky conditions
+    let adjCloud = (cloud !== undefined) ? cloud : 80;
+    const hum = (humidity !== undefined) ? humidity : 70;
+    if (precip < 0.3 && hum >= 70) {
+        const correction = Math.round((hum - 70) * 2.0);
+        adjCloud = Math.max(adjCloud - correction, 10);
+    }
+
+    if (adjCloud < 25 || code === 0) return { desc: isNight ? "পরিষ্কার রাত" : "রৌদ্রোজ্জ্বল", icon: isNight ? '<i class="fa-solid fa-moon"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>' };
+    if (adjCloud < 50) return { desc: isNight ? "প্রায় পরিষ্কার" : "রোদ ও হালকা মেঘ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #e2e8f0;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
+    if (adjCloud < 80) return { desc: isNight ? "আংশিক মেঘলা" : "আংশিক মেঘলা ও রোদ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
+    return { desc: isNight ? "মেঘলা রাত" : "মেঘলা আকাশ", icon: isNight ? '<i class="fa-solid fa-cloud-moon"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>' };
 }
 
 // Shared function: Calculate effective rain risk from raw probability + actual precipitation
@@ -1211,8 +1219,10 @@ function updateHourlyForecast(hourly) {
         const prob = hourly.precipitation_probability[i];
         const precip = hourly.precipitation[i] || 0;
         const code = hourly.weathercode[i];
+        const cloud = (hourly.cloudcover && hourly.cloudcover[i] !== undefined) ? hourly.cloudcover[i] : 80;
+        const hum = (hourly.relative_humidity_2m && hourly.relative_humidity_2m[i] !== undefined) ? hourly.relative_humidity_2m[i] : 70;
         const isNight = isNightHour(h);
-        const info = getEffectiveWeatherInfo(code, prob, precip, isNight);
+        const info = getEffectiveWeatherInfo(code, prob, precip, isNight, cloud, hum);
 
         const div = document.createElement('div');
         div.className = 'hour-item';
@@ -1306,8 +1316,10 @@ function updateRainForecastTimeline(data) {
         const t = new Date(hourly.time[i]);
         const h = t.getHours();
         const code = hourly.weathercode[i];
+        const cloud = (hourly.cloudcover && hourly.cloudcover[i] !== undefined) ? hourly.cloudcover[i] : 80;
+        const hum = (hourly.relative_humidity_2m && hourly.relative_humidity_2m[i] !== undefined) ? hourly.relative_humidity_2m[i] : 70;
         const isNight = h < 6 || h >= 19;
-        const info = getEffectiveWeatherInfo(code, prob, precip, isNight);
+        const info = getEffectiveWeatherInfo(code, prob, precip, isNight, cloud, hum);
 
         let level = 'low';
         let className = 'rain-low';
@@ -1552,7 +1564,7 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
 
         // Recalculate icon with humidity-corrected cloud
         const isNightSegment = seg.startHour >= 18 || seg.startHour < 6;
-        let cardIcon = isNightSegment ? '🌙' : (avgCloud < 40 ? '☀️' : (avgCloud < 75 ? '⛅' : '☁️'));
+        let cardIcon = isNightSegment ? '🌙' : (avgCloud < 40 ? '☀️' : (avgCloud < 80 ? '⛅' : '☁️'));
         // Override with rain icon if actual precipitation
         if (hasThunder && maxPrecip >= 1.0) cardIcon = '⛈️';
         else if (maxPrecip >= 1.0) cardIcon = '🌧️';
