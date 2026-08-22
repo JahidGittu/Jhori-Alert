@@ -87,67 +87,7 @@ function isReleaseNewer(release) {
     return publishedAt > 0 && publishedAt > (installedTime + 10 * 60 * 1000);
 }
 
-// ============ Manual Update Check (Settings Modal) ============
-async function manualCheckForUpdates() {
-    const btn = document.getElementById('btn-manual-check');
-    const btnIcon = document.getElementById('check-update-icon');
-    const btnText = document.getElementById('check-update-btn-text');
-    const fb = document.getElementById('manual-update-feedback');
-
-    if (btn) btn.disabled = true;
-    if (btnIcon) btnIcon.className = 'fa-solid fa-arrows-rotate fa-spin';
-    if (btnText) btnText.textContent = 'চেক করা হচ্ছে...';
-    if (fb) fb.style.display = 'none';
-
-    try {
-        let res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert-App/releases/latest');
-        if (!res.ok) {
-            res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert/releases/latest');
-        }
-        if (!res.ok) throw new Error('Release API error');
-
-        const release = await res.json();
-        const apkAsset = release.assets && release.assets.find(a => a.name.endsWith('.apk'));
-        const isNewer = isReleaseNewer(release);
-
-        if (isNewer && apkAsset) {
-            fb.className = 'update-feedback-box update-available';
-            fb.innerHTML = `
-                <div class="update-found-header">
-                    <i class="fa-solid fa-circle-arrow-down" style="color: #38bdf8; font-size: 18px;"></i>
-                    <strong>নতুন আপডেট উপলব্ধ!</strong>
-                </div>
-                <p class="update-found-sub">${release.name || 'নতুন ভার্সন রিলিজ হয়েছে'}</p>
-                <a href="${apkAsset.browser_download_url}" target="_blank" class="btn-download-new-version" onclick="recordUpdateDownloaded()">
-                    <i class="fa-solid fa-download"></i> নতুন APK ডাউনলোড করুন
-                </a>
-            `;
-            fb.style.display = 'block';
-        } else {
-            fb.className = 'update-feedback-box update-uptodate';
-            fb.innerHTML = `
-                <div class="update-uptodate-msg">
-                    <i class="fa-solid fa-circle-check" style="color: #10b981; font-size: 18px;"></i>
-                    <span>আপনার অ্যাপটি সম্পূর্ণ আপ-টু-ডেট আছে!</span>
-                </div>
-            `;
-            fb.style.display = 'block';
-        }
-    } catch (err) {
-        fb.className = 'update-feedback-box update-uptodate';
-        fb.innerHTML = `
-            <div class="update-uptodate-msg">
-                <i class="fa-solid fa-circle-check" style="color: #10b981; font-size: 18px;"></i>
-                <span>আপনার অ্যাপটি আপ-টু-ডেট আছে!</span>
-            </div>
-        `;
-        fb.style.display = 'block';
-    } finally {
-        if (btn) btn.disabled = false;
-        if (btnIcon) btnIcon.className = 'fa-solid fa-arrows-rotate';
-        if (btnText) btnText.textContent = 'আবার চেক করুন';
-    }
-}
+// manualCheckForUpdates is defined below in the Interactive Manual Update Checker section
 
 function recordUpdateDownloaded() {
     localStorage.setItem('jhori_installed_time', (Date.now() + 60000).toString());
@@ -394,7 +334,7 @@ async function manualCheckForUpdates() {
 // ============ Screen Management ============
 function showScreen(screenId) {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
-    document.getElementById(screenId).classList.add('active');
+    const targetScreen = document.getElementById(screenId); if (targetScreen) targetScreen.classList.add('active');
 }
 
 // ============ Initialization ============
@@ -434,7 +374,7 @@ function showLoadingThenSetup() {
 function startWithLocation() {
     showScreen('loading-screen');
     const locName = getLocationDisplayName();
-    document.getElementById('loading-status').textContent = locName + ' এর আবহাওয়া লোড হচ্ছে...';
+    const elLoad = document.getElementById('loading-status'); if (elLoad) elLoad.textContent = locName + ' এর আবহাওয়া লোড হচ্ছে...';
     fetchWeatherData().then(() => {
         setTimeout(() => {
             showScreen('main-screen');
@@ -868,17 +808,7 @@ function saveAlertSettings() {
     syncAlertSettingsToSW();
 }
 
-function toggleAudio() {
-    const audioToggle = document.getElementById('audio-toggle');
-    if (audioToggle) {
-        appState.audioEnabled = audioToggle.checked;
-        localStorage.setItem('jhori_audio_enabled', JSON.stringify(appState.audioEnabled));
-    }
-}
-
-function testAudio() {
-    speakForecast();
-}
+// toggleAudio and testAudio are defined below in the Audio Controls section
 
 // ============ Notifications ============
 function checkNotificationSupport() {
@@ -1057,7 +987,7 @@ async function fetchWeatherData() {
             updateUI(data);
             updateRainForecastTimeline(data);
             const mins = Math.floor((Date.now() - timestamp) / 60000);
-            document.getElementById('last-update').textContent = `সর্বশেষ: ${toBanglaNumber(mins)} মিনিট আগে (ক্যাশড)`;
+            const lastUpCached = document.getElementById('last-update'); if (lastUpCached) lastUpCached.textContent = `সর্বশেষ: ${toBanglaNumber(mins)} মিনিট আগে (ক্যাশড)`;
         }
     }
 }
@@ -1231,21 +1161,21 @@ function updateUI(data) {
     const currentHour = now.getHours();
     const isNight = currentHour < 6 || currentHour >= 19;
 
-    document.getElementById('current-temp').textContent = toBanglaNumber(Math.round(current.temperature_2m)) + '°';
+    const elTemp = document.getElementById('current-temp'); if (elTemp) elTemp.textContent = toBanglaNumber(Math.round(current.temperature_2m)) + '°';
 
     const weatherInfo = getRealCurrentWeatherInfo(current, isNight);
     const weatherIconEl = document.getElementById('weather-icon');
     if (weatherIconEl) {
         weatherIconEl.innerHTML = weatherInfo.icon;
     }
-    document.getElementById('weather-desc').textContent = weatherInfo.desc;
+    const elDesc = document.getElementById('weather-desc'); if (elDesc) elDesc.textContent = weatherInfo.desc;
 
-    document.getElementById('humidity').textContent = toBanglaNumber(Math.round(current.relative_humidity_2m)) + '%';
-    document.getElementById('wind-speed').textContent = toBanglaNumber(Math.round(current.windspeed_10m)) + ' কি.মি.';
+    const elHum = document.getElementById('humidity'); if (elHum) elHum.textContent = toBanglaNumber(Math.round(current.relative_humidity_2m)) + '%';
+    const elWind = document.getElementById('wind-speed'); if (elWind) elWind.textContent = toBanglaNumber(Math.round(current.windspeed_10m)) + ' কি.মি.';
     
     // Display precipitation accurately
     const displayPrecip = current.precipitation || 0;
-    document.getElementById('precipitation').textContent = toBanglaNumber(displayPrecip.toFixed(1)) + ' মি.মি.';
+    const elPrecip = document.getElementById('precipitation'); if (elPrecip) elPrecip.textContent = toBanglaNumber(displayPrecip.toFixed(1)) + ' মি.মি.';
 
     updateHourlyForecast(hourly);
     updateRainMeter(hourly);
@@ -2204,7 +2134,7 @@ function toggleAudio() {
 function updateLastRefresh() {
     const now = new Date();
     const timeStr = formatHourBangla(now.getHours()) + ' ' + toBanglaNumber(now.getMinutes()) + ' মিনিট';
-    document.getElementById('last-update').textContent = 'সর্বশেষ আপডেট: ' + timeStr;
+    const lastUpRefresh = document.getElementById('last-update'); if (lastUpRefresh) lastUpRefresh.textContent = 'সর্বশেষ আপডেট: ' + timeStr;
 }
 
 // ============ Periodic Check (Every 10 Minutes) ============
