@@ -125,7 +125,7 @@
                 <div class="header-right">
                     <div class="header-update-badge" id="header-update-info">
                         <span id="last-update" class="last-update-text">সর্বশেষ আপডেট: -</span>
-                        <button class="btn-refresh-header" onclick="fetchWeatherData()" title="রিফ্রেশ করুন">
+                        <button class="btn-refresh-header" id="btn-refresh" onclick="manualRefresh()" title="রিফ্রেশ করুন">
                             <i class="fa-solid fa-arrows-rotate"></i>
                         </button>
                     </div>
@@ -137,6 +137,12 @@
         </header>
 
         <main class="main-content">
+            <!-- ===== Refresh Toast ===== -->
+            <div class="refresh-toast" id="refresh-toast">
+                <i class="fa-solid fa-spinner fa-spin"></i>
+                <span id="refresh-toast-text">আপডেট হচ্ছে...</span>
+            </div>
+
             <!-- ===== Alert Banner ===== -->
             <div id="alert-banner" class="alert-banner hidden">
                 <div class="alert-icon" id="alert-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>

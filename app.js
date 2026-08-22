@@ -978,6 +978,51 @@ async function fetchWeatherData() {
     }
 }
 
+// ============ Manual Refresh with Visual Feedback ============
+async function manualRefresh() {
+    const btn = document.getElementById('btn-refresh');
+    const toast = document.getElementById('refresh-toast');
+    const toastText = document.getElementById('refresh-toast-text');
+    const toastIcon = toast ? toast.querySelector('i') : null;
+
+    if (btn && btn.classList.contains('refreshing')) return;
+    if (btn) btn.classList.add('refreshing');
+
+    if (toast && toastText && toastIcon) {
+        toast.className = 'refresh-toast show';
+        toastIcon.className = 'fa-solid fa-spinner fa-spin';
+        toastIcon.style.color = '';
+        toastText.textContent = 'আপডেট হচ্ছে...';
+    }
+    if (navigator.vibrate) navigator.vibrate(50);
+
+    try {
+        await fetchWeatherData();
+        if (toast && toastText && toastIcon) {
+            toast.className = 'refresh-toast show success';
+            toastIcon.className = 'fa-solid fa-circle-check';
+            toastIcon.style.color = '#10b981';
+            toastText.textContent = 'আপডেট সম্পন্ন!';
+        }
+        if (navigator.vibrate) navigator.vibrate([50, 30, 50]);
+    } catch (e) {
+        if (toast && toastText && toastIcon) {
+            toast.className = 'refresh-toast show error';
+            toastIcon.className = 'fa-solid fa-triangle-exclamation';
+            toastIcon.style.color = '#ef4444';
+            toastText.textContent = 'আপডেট ব্যর্থ!';
+        }
+    } finally {
+        if (btn) btn.classList.remove('refreshing');
+        setTimeout(function() {
+            if (toast) {
+                toast.classList.remove('show');
+                if (toastIcon) toastIcon.style.color = '';
+            }
+        }, 2000);
+    }
+}
+
 // ============ Accurate Real-World Weather Interpretation ============
 // IMPORTANT: Open-Meteo weathercode 51 (drizzle) with precip <= 0.2mm is TRACE moisture — 
 // often just humidity condensation, NOT visible rain. Only show rain when precip >= 0.3mm.
