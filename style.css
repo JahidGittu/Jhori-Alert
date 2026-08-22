@@ -806,6 +806,48 @@ body {
     margin-top: 4px;
 }
 
+/* Live Clock on Weather Card */
+.live-clock {
+    margin-left: auto;
+    text-align: right;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 1px;
+}
+
+.clock-time {
+    font-size: 2rem;
+    font-weight: 800;
+    line-height: 1;
+    font-family: 'Inter', 'Segoe UI', sans-serif;
+    letter-spacing: -1px;
+    background: linear-gradient(180deg, #e2e8f0 0%, #64748b 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+}
+
+.clock-ampm {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #60a5fa;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    line-height: 1;
+}
+
+.clock-date {
+    font-size: 0.7rem;
+    color: var(--text-muted, #94a3b8);
+    font-weight: 500;
+    letter-spacing: 0.5px;
+    line-height: 1.2;
+    margin-top: 2px;
+    font-family: 'Inter', 'Segoe UI', sans-serif;
+}
+
 .weather-details {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -2554,6 +2596,19 @@ body {
 
     .weather-desc {
         font-size: 14px;
+    }
+
+    .live-clock {
+        gap: 0px;
+    }
+    .clock-time {
+        font-size: 1.4rem;
+    }
+    .clock-ampm {
+        font-size: 0.7rem;
+    }
+    .clock-date {
+        font-size: 0.6rem;
     }
 
     .weather-details {

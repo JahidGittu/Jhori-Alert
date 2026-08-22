@@ -1,4 +1,4 @@
-﻿// ============================================
+// ============================================
 // ঝড়ি এলার্ট - মূল অ্যাপ্লিকেশন লজিক
 // ============================================
 
@@ -2001,4 +2001,28 @@ window.addEventListener('load', () => {
             checkForUpdates();
         }, 2000);
     }
+    // Start live clock
+    updateLiveClock();
+    setInterval(updateLiveClock, 1000);
 });
+
+// ============ Live Clock (English AM/PM with Date) ============
+function updateLiveClock() {
+    const now = new Date();
+    let h = now.getHours();
+    const m = now.getMinutes();
+    const ampm = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    const timeStr = h + ':' + (m < 10 ? '0' : '') + m;
+
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const dateStr = months[now.getMonth()] + ' ' + now.getDate() + ', ' + now.getFullYear();
+
+    const timeEl = document.getElementById('clock-time');
+    const ampmEl = document.getElementById('clock-ampm');
+    const dateEl = document.getElementById('clock-date');
+
+    if (timeEl) timeEl.textContent = timeStr;
+    if (ampmEl) ampmEl.textContent = ampm;
+    if (dateEl) dateEl.textContent = dateStr;
+}
