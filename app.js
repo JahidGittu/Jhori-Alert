@@ -1086,35 +1086,50 @@ function getRealCurrentWeatherInfo(current, isNight) {
     }
 
     // 5. Cloud / Sun Conditions — Tropical Bangladesh correction:
-    // Open-Meteo inflates cloudcover in humid tropical regions.
-    // 65-75% cloudcover often = bright sunshine in BD during monsoon.
-    
-    // Cloud >= 80 = genuinely OVERCAST (no sun visible)
-    if (cloud >= 80) {
+    // CRITICAL: Open-Meteo inflates cloudcover in humid tropical regions.
+    // The weather model interprets high humidity (70-90% is NORMAL in BD) as clouds.
+    // When there's 0mm precipitation, high humidity is just muggy air, NOT clouds.
+    // Apply a correction factor based on humidity when there's no rain.
+    const humidity = current.relative_humidity_2m || 0;
+    let adjustedCloud = cloud;
+    if (precip < 0.3 && humidity >= 70) {
+        // The higher the humidity with no rain, the more the model over-estimates clouds.
+        // Reduce cloudcover by up to 45% for very humid no-rain conditions.
+        const correction = Math.round((humidity - 70) * 1.5); // 70%→0, 80%→15, 90%→30, 100%→45
+        adjustedCloud = Math.max(cloud - correction, 10);
+    }
+
+    // Use adjustedCloud for sky description
+    if (adjustedCloud >= 90) {
         return {
-            desc: isNight ? "ঘন মেঘলা রাত" : (cloud >= 90 ? "মেঘাচ্ছন্ন আকাশ" : "ঘন মেঘলা আকাশ"),
+            desc: isNight ? "ঘন মেঘলা রাত" : "মেঘাচ্ছন্ন আকাশ",
+            icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>'
+        };
+    }
+    if (adjustedCloud >= 75) {
+        return {
+            desc: isNight ? "মেঘলা রাত" : "মেঘলা আকাশ",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>'
         };
     }
 
-    // Code 3 (overcast) with cloud 65-79% = partly cloudy (model disagrees with ground truth)
-    // Cloud 50-79% = আংশিক মেঘলা
-    if (code === 3 || cloud >= 50) {
+    // After humidity correction, code 3 from API may be wrong — use adjustedCloud only
+    if (adjustedCloud >= 50) {
         return {
             desc: isNight ? "আংশিক মেঘলা রাত" : "আংশিক মেঘলা ও রোদ",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
         };
     }
 
-    // Code 2 or cloud 25-49% = mostly sunny
-    if (code === 2 || cloud >= 25) {
+    // adjustedCloud 25-49% = mostly sunny
+    if (adjustedCloud >= 25) {
         return {
             desc: isNight ? "প্রায় পরিষ্কার রাত" : "রোদ ও হালকা মেঘ",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #e2e8f0;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
         };
     }
 
-    // Code 0/1 or cloud < 25% is CLEAR / SUNNY
+    // adjustedCloud < 25% = CLEAR / SUNNY
     return {
         desc: isNight ? "পরিষ্কার রাত" : "রৌদ্রোজ্জ্বল ও পরিষ্কার আকাশ",
         icon: isNight ? '<i class="fa-solid fa-moon" style="color: #f3f4f6;"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>'
