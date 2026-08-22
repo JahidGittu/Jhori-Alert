@@ -305,8 +305,8 @@ async function showRainNotification(title, body, priority) {
     try {
         await self.registration.showNotification(title, {
             body: body,
-            icon: '/icon-192.png',
-            badge: '/icon-192.png',
+            icon: './icon.jpg',
+            badge: './icon.jpg',
             vibrate: vibrationPatterns[priority] || vibrationPatterns['medium'],
             tag: `rain-alert-${priority}`,
             renotify: true,
