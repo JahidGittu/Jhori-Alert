@@ -823,7 +823,7 @@ jobs:
                 console.log('No existing latest release found.');
               }
 
-              const releaseName = '🌧️ ঝড়ি এলার্ট (Jhori Alert) - Build #' + runNum;
+              const releaseName = '🌧️ ঝড়ি এলার্ট (Jhori Alert) v1.5.0 - Build #' + runNum;
               const releaseBody = '## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - অফিশিয়াল রিলিজ (Build #' + runNum + ')\n\n' +
                 '✅ **সরাসরি APK ডাউনলোড:**\nনিচের **\`Jhori-Alert.apk\`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!\n\n' +
                 '---\n### 🌟 বিল্ড ইনফো:\n- 🚀 **বিল্ড নম্বর:** Build #' + runNum + '\n- 📦 **কম্যিট:** ' + commitSha + '\n' +
@@ -915,7 +915,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "ঝড়ি এলার্ট (Jhori Alert) - Android APK"
+          name: "ঝড়ি এলার্ট (Jhori Alert) v1.5.0 - Android APK"
           body: |
             ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) - সর্বশেষ APK (Build #${{ github.run_number }})
             ✅ **ব্যাকগ্রাউন্ড এলার্ট সহ!** অ্যাপ বন্ধ থাকলেও বৃষ্টির ১৫/৩০/৬০ মিনিট আগে নোটিফিকেশন পাবেন।

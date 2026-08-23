@@ -148,7 +148,7 @@ function openSettingsModal() {
         if (APP_BUILD_ID && APP_BUILD_ID !== '__BUILD_ID__') {
             verBadge.textContent = `Build #${APP_BUILD_ID}`;
         } else {
-            verBadge.textContent = 'v1.2.0 (Official Release)';
+            verBadge.textContent = 'v1.5.0 (Official Release)';
         }
     }
 
@@ -336,7 +336,7 @@ async function manualCheckForUpdates() {
                     <i class="fa-solid fa-circle-check" style="font-size: 20px;"></i>
                     <div style="text-align: left;">
                         <strong style="color: #10b981; font-size: 14px;">আপনার অ্যাপটি সম্পূর্ণ আপ-টু-ডেট আছে!</strong>
-                        <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">সর্বশেষ রিলিজ: ${release.name || release.tag_name || 'v1.2.0'}</div>
+                        <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">সর্বশেষ রিলিজ: ${release.name || release.tag_name || 'v1.5.0'}</div>
                     </div>
                 </div>
             `;
