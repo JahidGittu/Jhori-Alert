@@ -3,7 +3,7 @@
 // ব্যাকগ্রাউন্ড আবহাওয়া চেক + নোটিফিকেশন
 // ============================================
 
-const CACHE_NAME = 'jhori-alert-v2';
+const CACHE_NAME = 'jhori-alert-v3';
 const LOCATION_CACHE_KEY = 'jhori-location-data';
 const ALERT_CACHE_KEY = 'jhori-alert-state';
 const WEATHER_CACHE_KEY = 'jhori-weather-bg';
@@ -14,7 +14,8 @@ const ASSETS = [
     './style.css',
     './data.js',
     './app.js',
-    './manifest.json'
+    './manifest.json',
+    'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'
 ];
 
 // ============ Install ============
@@ -56,7 +57,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
         fetch(e.request)
             .then((res) => {
-                if (res && res.status === 200 && res.type === 'basic') {
+                if (res && res.status === 200 && (res.type === 'basic' || res.type === 'cors')) {
                     const resClone = res.clone();
                     caches.open(CACHE_NAME).then((cache) => {
                         cache.put(e.request, resClone);

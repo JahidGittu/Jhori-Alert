@@ -1697,6 +1697,18 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
 }
 
 
+
+// Smart Bengali time-remaining text (minutes → human-readable)
+function getSmartTimeText(minutes) {
+    if (minutes <= 0) return 'এখনই';
+    if (minutes <= 15) return 'মাত্র ' + toBanglaNumber(minutes) + ' মিনিটে';
+    if (minutes <= 30) return 'আর ৩০ মিনিটে';
+    if (minutes <= 45) return 'আর ৪৫ মিনিটে';
+    if (minutes <= 75) return 'আর ১ ঘন্টায়';
+    if (minutes <= 105) return 'আর দেড় ঘন্টায়';
+    return 'আর ' + toBanglaNumber(Math.round(minutes / 60)) + ' ঘন্টায়';
+}
+
 // ============ Rain Alert System ============
 function checkForRainAlert(data) {
     if (!data || !data.hourly) return;
@@ -1704,13 +1716,18 @@ function checkForRainAlert(data) {
     const now = new Date();
     let startIdx = findCurrentHourIndex(data.hourly, now);
 
-    let maxProb = 0, maxPrecip = 0, alertHour = 0, hasThunder = false;
+    let maxProb = 0, maxPrecip = 0, alertMinutes = 0, hasThunder = false;
 
     for (let i = startIdx; i < Math.min(startIdx + 3, data.hourly.precipitation_probability.length); i++) {
         const prob = data.hourly.precipitation_probability[i];
         const precip = data.hourly.precipitation[i] || 0;
         const code = data.hourly.weathercode[i];
-        if (precip > maxPrecip) { maxPrecip = precip; alertHour = i - startIdx; }
+        if (precip > maxPrecip) {
+            maxPrecip = precip;
+            // Calculate actual minutes remaining from now
+            const rainTime = new Date(data.hourly.time[i]);
+            alertMinutes = Math.max(0, Math.round((rainTime - now) / (1000 * 60)));
+        }
         maxProb = Math.max(maxProb, prob);
         if (code >= 95 && precip >= 1.0) hasThunder = true;
     }
@@ -1719,36 +1736,37 @@ function checkForRainAlert(data) {
     const alertIcon = document.getElementById('alert-icon');
     const alertTitle = document.getElementById('alert-title');
     const alertDesc = document.getElementById('alert-desc');
+    if (!banner || !alertIcon || !alertTitle || !alertDesc) return;
 
     let level = null, message = '';
 
     // CRITICAL: Require ACTUAL precipitation for alerts — probability alone is unreliable
     if (hasThunder && maxPrecip >= 1.0) {
         level = 'high';
-        alertIcon.textContent = '⛈️';
-        alertTitle.textContent = '⚡ বজ্রঝড় সতর্কতা';
-        const timeText = alertHour === 0 ? 'এখনই' : 'আগামী ' + toBanglaNumber(alertHour) + ' ঘন্টার মধ্যে';
-        alertDesc.textContent = timeText + ' বজ্রসহ ভারী বৃষ্টি হতে পারে। নিরাপদ আশ্রয়ে থাকুন।';
+        if (alertIcon) alertIcon.textContent = '⛈️';
+        if (alertTitle) alertTitle.textContent = '⚡ বজ্রঝড় সতর্কতা';
+        const timeText = getSmartTimeText(alertMinutes);
+        if (alertDesc) alertDesc.textContent = timeText + ' বজ্রসহ ভারী বৃষ্টি হতে পারে। নিরাপদ আশ্রয়ে থাকুন।';
         message = 'সতর্কতা! ' + timeText + ' বজ্রসহ ভারী বৃষ্টি হতে পারে। নিরাপদ আশ্রয়ে থাকুন।';
     } else if (maxPrecip >= 5.0) {
         level = 'high';
-        alertIcon.textContent = '🌧️';
-        alertTitle.textContent = '🔴 ভারী বৃষ্টি';
-        const timeText = alertHour === 0 ? 'এখনই' : 'আগামী ' + toBanglaNumber(alertHour) + ' ঘন্টার মধ্যে';
-        alertDesc.textContent = timeText + ' ভারী বৃষ্টি হবে। আনুমানিক ' + toBanglaNumber(maxPrecip.toFixed(1)) + ' মি.মি.।';
+        if (alertIcon) alertIcon.textContent = '🌧️';
+        if (alertTitle) alertTitle.textContent = '🔴 ভারী বৃষ্টি';
+        const timeText = getSmartTimeText(alertMinutes);
+        if (alertDesc) alertDesc.textContent = timeText + ' ভারী বৃষ্টি হবে। আনুমানিক ' + toBanglaNumber(maxPrecip.toFixed(1)) + ' মি.মি.।';
         message = timeText + ' ভারী বৃষ্টি হবে। ছাতা নিয়ে বের হবেন।';
     } else if (maxPrecip >= 1.0) {
         level = 'medium';
-        alertIcon.textContent = '🌦️';
-        alertTitle.textContent = '🟡 বৃষ্টির সম্ভাবনা';
-        const timeText = alertHour === 0 ? 'এখনই' : 'আগামী ' + toBanglaNumber(alertHour) + ' ঘন্টার মধ্যে';
-        alertDesc.textContent = timeText + ' বৃষ্টি হতে পারে। আনুমানিক ' + toBanglaNumber(maxPrecip.toFixed(1)) + ' মি.মি.।';
+        if (alertIcon) alertIcon.textContent = '🌦️';
+        if (alertTitle) alertTitle.textContent = '🟡 বৃষ্টির সম্ভাবনা';
+        const timeText = getSmartTimeText(alertMinutes);
+        if (alertDesc) alertDesc.textContent = timeText + ' বৃষ্টি হতে পারে। আনুমানিক ' + toBanglaNumber(maxPrecip.toFixed(1)) + ' মি.মি.।';
         message = timeText + ' বৃষ্টি হতে পারে। ছাতা রাখুন সাথে।';
     } else if (maxPrecip >= 0.5) {
         level = 'low';
-        alertIcon.textContent = '🌤️';
-        alertTitle.textContent = '🟢 সামান্য সম্ভাবনা';
-        alertDesc.textContent = 'হালকা বৃষ্টির সামান্য সম্ভাবনা আছে।';
+        if (alertIcon) alertIcon.textContent = '🌤️';
+        if (alertTitle) alertTitle.textContent = '🟢 সামান্য সম্ভাবনা';
+        if (alertDesc) alertDesc.textContent = 'হালকা বৃষ্টির সামান্য সম্ভাবনা আছে।';
         message = '';
     }
     // If maxPrecip < 0.5 — NO alert, regardless of probability
@@ -1828,11 +1846,10 @@ function triggerTimedAlert(message, level) {
     const alertDesc = document.getElementById('alert-desc');
     const banner = document.getElementById('alert-banner');
 
-    alertIcon.textContent = level === 'high' ? '🚨' : '⚠️';
-    alertTitle.textContent = level === 'high' ? '🔴 জরুরি এলার্ট!' : '🟡 সতর্কতা';
-    alertDesc.textContent = message;
-    banner.className = 'alert-banner alert-' + level;
-    banner.classList.remove('hidden');
+    if (alertIcon) alertIcon.textContent = level === 'high' ? '🚨' : '⚠️';
+    if (alertTitle) alertTitle.textContent = level === 'high' ? '🔴 জরুরি এলার্ট!' : '🟡 সতর্কতা';
+    if (alertDesc) alertDesc.textContent = message;
+    if (banner) { banner.className = 'alert-banner alert-' + level; banner.classList.remove('hidden'); }
     appState.currentAlertMessage = message;
 }
 
