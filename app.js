@@ -1901,13 +1901,25 @@ function preloadVoices() {
 }
 preloadVoices();
 
+// Clean text specifically for natural Bengali TTS without literal "দাঁড়ি" pronunciation
+function cleanTextForTTS(text) {
+    if (!text) return '';
+    return text
+        .replace(/[।]/g, ' ') // Strip Bengali dari so TTS engine never speaks "দাঁড়ি" aloud
+        .replace(/[()]/g, ' ') // Strip parentheses for natural speech flow
+        .replace(/°C|°/g, ' ডিগ্রি ') // Pronounce degrees naturally
+        .replace(/[-–—]/g, ' ') // Strip hyphens/dashes
+        .replace(/\s+/g, ' ') // Normalize spaces
+        .trim();
+}
+
 function speakBangla(text) {
     if (!appState.audioEnabled || !text) return;
     stopSpeaking();
 
-    console.log('TTS: Initiating speech playback for:', text.substring(0, 50) + '...');
+    console.log('TTS: Initiating natural speech playback for:', text.substring(0, 50) + '...');
 
-    const chunks = splitTextForTTS(text, 65);
+    const chunks = splitTextForTTS(text, 160);
     appState.audioQueue = chunks;
 
     // Check if browser has a real native Bengali voice installed
@@ -1929,44 +1941,44 @@ function speakBangla(text) {
     }
 }
 
-function splitTextForTTS(text, maxLen) {
-    if (text.length <= maxLen) return [text];
-
+// Split text strictly on full sentence boundaries to avoid unnatural pauses mid-sentence
+function splitTextForTTS(text, maxLen = 160) {
+    if (!text) return [];
+    
+    // Split by sentence boundaries (। or . or ! or ? or newline)
+    const rawSentences = text.split(/[।!?\n.]+/).map(s => s.trim()).filter(s => s.length > 0);
     const chunks = [];
-    const sentences = text.split(/([।,!?\n])/);
     let current = '';
 
-    for (let i = 0; i < sentences.length; i++) {
-        const part = sentences[i];
-        if ((current + part).length <= maxLen) {
-            current += part;
+    for (const s of rawSentences) {
+        const cleanedSentence = cleanTextForTTS(s);
+        if (!cleanedSentence) continue;
+
+        if ((current ? current + ' ' + cleanedSentence : cleanedSentence).length <= maxLen) {
+            current = current ? current + ' ' + cleanedSentence : cleanedSentence;
         } else {
-            if (current.trim()) chunks.push(current.trim());
-            current = part;
+            if (current) chunks.push(current);
+            if (cleanedSentence.length <= maxLen) {
+                current = cleanedSentence;
+            } else {
+                // If an individual sentence is longer than maxLen, split by commas
+                const subparts = cleanedSentence.split(/[,،]+/).map(p => p.trim()).filter(p => p.length > 0);
+                let subCurrent = '';
+                for (const sub of subparts) {
+                    if ((subCurrent ? subCurrent + ', ' + sub : sub).length <= maxLen) {
+                        subCurrent = subCurrent ? subCurrent + ', ' + sub : sub;
+                    } else {
+                        if (subCurrent) chunks.push(subCurrent);
+                        subCurrent = sub;
+                    }
+                }
+                if (subCurrent) current = subCurrent;
+                else current = '';
+            }
         }
     }
-    if (current.trim()) chunks.push(current.trim());
-
-    const finalChunks = [];
-    chunks.forEach(chunk => {
-        if (chunk.length <= maxLen) {
-            finalChunks.push(chunk);
-        } else {
-            const words = chunk.split(' ');
-            let c = '';
-            words.forEach(w => {
-                if ((c + ' ' + w).length <= maxLen) {
-                    c = c ? c + ' ' + w : w;
-                } else {
-                    if (c) finalChunks.push(c);
-                    c = w;
-                }
-            });
-            if (c) finalChunks.push(c);
-        }
-    });
-
-    return finalChunks.filter(c => c.trim().length > 0);
+    if (current) chunks.push(current);
+    return chunks.filter(c => c.trim().length > 0);
 }
 
 function playAudioStreamChunk(index) {
@@ -2042,7 +2054,7 @@ function browserSpeak(text) {
     updateSpeakingUI(true);
     appState.isSpeaking = true;
 
-    const chunks = splitTextForTTS(text, 90);
+    const chunks = splitTextForTTS(text, 160);
     browserSpeakChunk(chunks, 0);
 }
 
