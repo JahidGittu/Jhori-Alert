@@ -1497,6 +1497,8 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
                 endHour: h,
                 startDayDiff: dayDiff,
                 endDayDiff: dayDiff,
+                hours: [h],
+                dayDiffs: [dayDiff],
                 temps: [temp],
                 feels: [feels],
                 probs: [prob],
@@ -1508,6 +1510,8 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         } else {
             curSegment.endHour = h;
             curSegment.endDayDiff = dayDiff;
+            curSegment.hours.push(h);
+            curSegment.dayDiffs.push(dayDiff);
             curSegment.temps.push(temp);
             curSegment.feels.push(feels);
             curSegment.probs.push(prob);
@@ -1520,10 +1524,11 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
     if (curSegment && segments.length < 4) segments.push(curSegment);
 
     let segmentCardsHtml = '';
+    let spokenSegments = [];
     let lastCardCloudState = null;
 
     // Check if any segment in the future cards has rain
-    const rainSegments = segments.filter(s => Math.max(...s.precips) >= 0.3);
+    const rainSegments = segments.filter(s => Math.max(...s.precips) >= 0.3 || Math.max(...s.probs) >= 40);
     const hasAnyRain24h = rainSegments.length > 0;
 
     segments.forEach((seg, idx) => {
@@ -1544,24 +1549,55 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
 
         const startStr = formatHourBangla(seg.startHour);
         const endStr = formatHourBangla(seg.endHour);
-        const endPrefix = (seg.endDayDiff > seg.startDayDiff) ? (seg.endDayDiff === 1 ? 'কাল ' : 'পরশু ') : '';
+        const endPrefix = (seg.endDayDiff > seg.startDayDiff) ? (seg.endDayDiff === 1 ? 'কাল ' : (seg.endDayDiff === 2 ? 'পরশু ' : '')) : '';
         const timeRange = (seg.startHour === seg.endHour) ? startStr : `${startStr} – ${endPrefix}${endStr}`;
+
+        const startPrefix = seg.startDayDiff === 0 ? 'আজ ' : (seg.startDayDiff === 1 ? 'কাল ' : 'পরশু ');
+        let timePhrase = (seg.startHour === seg.endHour) ? `${startPrefix}${startStr}` : `${startPrefix}${startStr} থেকে ${endPrefix}${endStr} পর্যন্ত`;
 
         const cloudState = avgCloud < 30 ? 'পরিষ্কার' : (avgCloud < 70 ? 'আংশিক মেঘলা' : 'মেঘলা');
         const tempRangeStr = minTemp === maxTemp ? `${toBanglaNumber(minTemp)}°C` : `${toBanglaNumber(minTemp)}° থেকে ${toBanglaNumber(maxTemp)}°C`;
+        const tempPhrase = minTemp === maxTemp ? `তাপমাত্রা থাকবে প্রায় ${toBanglaNumber(maxTemp)} ডিগ্রি সেলসিয়াস` : `তাপমাত্রা ${toBanglaNumber(minTemp)} থেকে ${toBanglaNumber(maxTemp)} ডিগ্রি সেলসিয়াসের মধ্যে থাকবে`;
         const feelsStr = (maxFeels > maxTemp + 2) ? ` (অনুভূত ${toBanglaNumber(maxFeels)}°C)` : '';
 
+        // Detect specific peak rain timing inside this segment
+        const rainHourIndices = [];
+        for (let j = 0; j < seg.hours.length; j++) {
+            if (seg.precips[j] >= 0.2 || seg.probs[j] >= 45 || seg.codes[j] === 51 || seg.codes[j] === 53 || seg.codes[j] === 80 || seg.codes[j] >= 95) {
+                rainHourIndices.push(j);
+            }
+        }
+
+        let timingPhrase = '';
+        if (rainHourIndices.length > 0) {
+            const firstIdx = rainHourIndices[0];
+            const lastIdx = rainHourIndices[rainHourIndices.length - 1];
+            if (rainHourIndices.length === seg.hours.length && seg.hours.length > 3) {
+                timingPhrase = 'পুরো সময় জুড়েই';
+            } else if (firstIdx === lastIdx) {
+                timingPhrase = `বিশেষ করে ${formatHourBangla(seg.hours[firstIdx])}-র দিকে`;
+            } else {
+                timingPhrase = `বিশেষ করে ${formatHourBangla(seg.hours[firstIdx])} থেকে ${formatHourBangla(seg.hours[lastIdx])}-র মধ্যে`;
+            }
+        }
+
         let rainDesc = '';
+        let spokenRain = '';
         if (hasThunder && maxPrecip >= 1.0) {
-            rainDesc = `বজ্রসহ বৃষ্টির আশঙ্কা আছে (আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)।`;
-        } else if (maxPrecip >= 5.0) {
-            rainDesc = `ভারী বৃষ্টি হতে পারে, আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.।`;
+            rainDesc = `${timingPhrase ? timingPhrase + ' ' : ''}বজ্রসহ বৃষ্টির আশঙ্কা আছে (আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)।`;
+            spokenRain = `${timingPhrase ? timingPhrase + ' ' : ''}বজ্রসহ বৃষ্টির আশঙ্কা রয়েছে`;
+        } else if (maxPrecip >= 4.0) {
+            rainDesc = `${timingPhrase ? timingPhrase + ' ' : ''}ভারী বৃষ্টি হতে পারে (আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)।`;
+            spokenRain = `${timingPhrase ? timingPhrase + ' ' : ''}ভারী বৃষ্টিপাতের সম্ভাবনা রয়েছে`;
         } else if (maxPrecip >= 1.0) {
-            rainDesc = `মাঝারি বৃষ্টি হতে পারে, আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.।`;
+            rainDesc = `${timingPhrase ? timingPhrase + ' ' : ''}মাঝারি বৃষ্টি হতে পারে (আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)।`;
+            spokenRain = `${timingPhrase ? timingPhrase + ' ' : ''}মাঝারি বৃষ্টির সম্ভাবনা রয়েছে`;
         } else if (maxPrecip >= 0.2 || maxProb >= 35 || seg.codes.some(c => c === 51 || c === 53 || c === 80)) {
-            rainDesc = `হালকা বৃষ্টি বা ছিটেফোঁটার সম্ভাবনা।`;
+            rainDesc = `${timingPhrase ? timingPhrase + ' ' : ''}হালকা বৃষ্টি বা ছিটেফোঁটার সম্ভাবনা রয়েছে।`;
+            spokenRain = `${timingPhrase ? timingPhrase + ' ' : ''}হালকা বৃষ্টি বা ছিটেফোঁটা হতে পারে`;
         } else {
             rainDesc = 'বৃষ্টির সম্ভাবনা নেই।';
+            spokenRain = 'বৃষ্টির কোনো সম্ভাবনা নেই, আবহাওয়া মূলত শুষ্ক থাকবে';
         }
 
         const isNightSegment = seg.startHour >= 18 || seg.startHour < 6;
@@ -1589,75 +1625,17 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
                 <div class="segment-desc">${cardText}</div>
             </div>
         `;
-    });
 
-    // ============ 1-to-1 Visual Card & Audio Story Engine ============
-    let spokenSegments = [];
-
-    segments.forEach((seg, idx) => {
-        const minTemp = Math.round(Math.min(...seg.temps));
-        const maxTemp = Math.round(Math.max(...seg.temps));
-        const maxFeels = Math.round(Math.max(...seg.feels));
-        const maxProb = Math.max(...seg.probs);
-        const maxPrecip = Math.max(...seg.precips);
-        const hasThunder = seg.codes.some(c => c >= 95);
-        const rawAvgCloud = Math.round(seg.clouds.reduce((a, b) => a + b, 0) / seg.clouds.length);
-
-        const startStr = formatHourBangla(seg.startHour);
-        const endStr = formatHourBangla(seg.endHour);
-
-        const startPrefix = seg.startDayDiff === 0 ? 'আজ ' : (seg.startDayDiff === 1 ? 'কাল ' : 'পরশু ');
-        const endPrefix = (seg.endDayDiff > seg.startDayDiff) ? (seg.endDayDiff === 1 ? 'কাল ' : (seg.endDayDiff === 2 ? 'পরশু ' : '')) : '';
-
-        let timePhrase = '';
-        if (seg.startHour === seg.endHour) {
-            timePhrase = `${startPrefix}${startStr}`;
-        } else {
-            timePhrase = `${startPrefix}${startStr} থেকে ${endPrefix}${endStr} পর্যন্ত`;
-        }
-
-        let skyDesc = 'আংশিক মেঘলা';
-        if (rawAvgCloud < 25) skyDesc = 'পরিষ্কার ও রৌদ্রোজ্জ্বল';
-        else if (rawAvgCloud < 50) skyDesc = 'রোদ ও হালকা মেঘলা';
-        else if (rawAvgCloud < 70) skyDesc = 'আংশিক মেঘলা';
-        else skyDesc = 'মেঘলা';
-
-        const isNightSegment = seg.startHour >= 18 || seg.startHour < 6;
-        if (isNightSegment) {
-            skyDesc = rawAvgCloud < 30 ? 'পরিষ্কার' : (rawAvgCloud < 70 ? 'আংশিক মেঘলা' : 'মেঘলা');
-        }
-
-        const tempPhrase = (minTemp === maxTemp) 
-            ? `তাপমাত্রা থাকবে প্রায় ${toBanglaNumber(maxTemp)} ডিগ্রি সেলসিয়াস` 
-            : `তাপমাত্রা ${toBanglaNumber(minTemp)} থেকে ${toBanglaNumber(maxTemp)} ডিগ্রি সেলসিয়াসের মধ্যে থাকবে`;
-
-        // Natural, varied rain phrasing to avoid repetitive robotic sentences
-        let rainPhrase = '';
-        if (hasThunder && maxPrecip >= 1.0) {
-            rainPhrase = 'বজ্রসহ বৃষ্টির আশঙ্কা রয়েছে';
-        } else if (maxPrecip >= 4.0) {
-            rainPhrase = 'ভারী বৃষ্টিপাতের সম্ভাবনা রয়েছে';
-        } else if (maxPrecip >= 1.0) {
-            rainPhrase = 'মাঝারি বৃষ্টির সম্ভাবনা রয়েছে';
-        } else if (maxPrecip >= 0.2 || maxProb >= 35 || seg.codes.some(c => c === 51 || c === 53 || c === 80)) {
-            if (idx === 0) {
-                rainPhrase = 'হালকা বৃষ্টি বা ছিটেফোঁটার সম্ভাবনা রয়েছে';
-            } else {
-                rainPhrase = 'মাঝে মাঝে গুঁড়ি গুঁড়ি বৃষ্টি বা ছিটেফোঁটা হতে পারে';
-            }
-        } else {
-            rainPhrase = 'বৃষ্টির কোনো সম্ভাবনা নেই, আবহাওয়া মূলত শুষ্ক থাকবে';
-        }
-
-        spokenSegments.push(`${timePhrase} আকাশ ${skyDesc} থাকবে, ${tempPhrase} এবং ${rainPhrase}।`);
+        let spokenSky = (isNightSegment && avgCloud >= 70) ? 'মেঘাচ্ছন্ন' : cloudState;
+        spokenSegments.push(`${timePhrase} আকাশ মূলত ${spokenSky} থাকবে, ${tempPhrase} এবং ${spokenRain}।`);
     });
 
     let audioScript = locationName + ' এলাকার আগামী ২৪ ঘণ্টার আবহাওয়া পূর্বাভাস। ' + spokenSegments.join(' ');
 
     if (hasAnyRain24h) {
-        audioScript += ' সামগ্রিক পরামর্শ: বৃষ্টির সময়ে বের হলে সাথে ছাতা রাখার অনুরোধ করা হচ্ছে।';
+        audioScript += ' সামগ্রিক পরামর্শ: বৃষ্টির সময়ে বাইরে বের হলে সাথে ছাতা রাখার অনুরোধ করা হচ্ছে।';
     } else {
-        audioScript += ' সামগ্রিকভাবে আগামী ২৪ ঘণ্টায় আবহাওয়া আরামদায়ক ও শুষ্ক থাকবে।';
+        audioScript += ' সামগ্রিকভাবে আবহাওয়া চমৎকার ও শুষ্ক থাকবে।';
     }
 
     return {
