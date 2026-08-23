@@ -760,12 +760,35 @@ jobs:
         env:
           RUN_NUMBER: ${{ github.run_number }}
 
+      - name: Configure Gradle & Repositories
+        run: |
+          # Set connection timeouts and retry options in gradle.properties
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/gradle.properties << 'PROPS'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          systemProp.http.keepAlive=true
+          systemProp.http.maxConnections=4
+          org.gradle.internal.http.socketTimeout=120000
+          org.gradle.internal.http.connectionTimeout=120000
+          PROPS
+
       - name: Build Android Release APK
         run: |
-          # Build signed APK
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace || ./gradlew assembleDebug --stacktrace
+          # Retry up to 3 times in case of Maven rate limits (HTTP 429)
+          for i in 1 2 3; do
+            echo "Attempt $i: Building Android APK..."
+            ./gradlew assembleRelease --no-daemon --stacktrace && break || {
+              echo "Attempt $i failed, waiting 20s before retry..."
+              sleep 20
+            }
+          done
+          # Fallback to assembleDebug if release failed
+          if [ ! -f "app/build/outputs/apk/release/app-release.apk" ] && [ ! -f "app/build/outputs/apk/release/app-release-unsigned.apk" ]; then
+            echo "Release APK not found, building debug fallback..."
+            ./gradlew assembleDebug --no-daemon --stacktrace || true
+          fi
 
       - name: Copy & Prepare APK Artifact
         run: |
