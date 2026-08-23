@@ -1072,57 +1072,43 @@ async function manualRefresh() {
 // IMPORTANT: Open-Meteo weathercode 51 (drizzle) with precip <= 0.2mm is TRACE moisture — 
 // often just humidity condensation, NOT visible rain. Only show rain when precip >= 0.3mm.
 function getRealCurrentWeatherInfo(current, isNight) {
-    const precip = current.precipitation || 0;
     const code = current.weathercode !== undefined ? current.weathercode : (current.weather_code || 0);
-    const cloud = current.cloudcover !== undefined ? current.cloudcover : 80;
+    const cloud = current.cloudcover !== undefined ? current.cloudcover : (current.cloud_cover !== undefined ? current.cloud_cover : 50);
+    const precip = current.precipitation || 0;
 
-    // 1. Thunderstorm Cases (Code 95+) — always trust these
-    if (code >= 95 && precip >= 0.3) {
+    // 1. Severe Thunderstorms & Hail
+    if (code >= 95) {
         return {
-            desc: "বজ্রবিদ্যুৎ সহ ঝড়-বৃষ্টি",
+            desc: (cloud < 60 && !isNight) ? "রোদ ও বজ্রবৃষ্টি" : (isNight ? "বজ্রসহ বৃষ্টিপাত" : "বজ্রসহ তীব্র বৃষ্টি"),
             icon: '<i class="fa-solid fa-cloud-bolt" style="color: #f59e0b;"></i>'
         };
     }
 
-    // 2. Heavy / Moderate Rain — REQUIRE actual measurable precipitation
-    if (precip >= 5.0) {
+    // 2. Heavy Rain
+    if (code === 65 || code === 67 || code === 75 || precip >= 4.0) {
         return {
             desc: "ভারী বৃষ্টিপাত",
             icon: '<i class="fa-solid fa-cloud-showers-heavy" style="color: #3b82f6;"></i>'
         };
     }
-    if (precip >= 1.0) {
+
+    // 3. Moderate Rain & Showers
+    if (code === 61 || code === 63 || code === 81 || code === 82 || precip >= 1.0) {
         return {
-            desc: "মাঝারি বৃষ্টিপাত",
+            desc: (cloud < 60 && !isNight) ? "রোদ ও মাঝারি বৃষ্টি" : "মাঝারি বৃষ্টি",
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>'
         };
     }
 
-    // 3. Light Rain / Drizzle — ONLY if precip >= 0.3mm (real detectable rain)
-    if (precip >= 0.3) {
-        if (code === 80) {
-            return {
-                desc: (cloud < 60 && !isNight) ? "রোদ ও ছিটেফোঁটা বৃষ্টি" : (isNight ? "হালকা বৃষ্টির ঝাপটা" : "ছিটেফোঁটা বৃষ্টি"),
-                icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
-            };
-        }
-        if (code === 51 || code === 53 || code === 55) {
-            return {
-                desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : "গুঁড়ি গুঁড়ি বৃষ্টি",
-                icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
-            };
-        }
-        // Any other rain code with real precip
+    // 4. Light Rain / Drizzle / Spitting Rain (WMO codes 51, 53, 55, 80 or any detectable precipitation)
+    if (code === 51 || code === 53 || code === 55 || code === 80 || precip > 0) {
         return {
-            desc: (cloud < 60 && !isNight) ? "রোদ ও হালকা বৃষ্টি" : "হালকা বৃষ্টি",
-            icon: (cloud < 60 && !isNight) ? '<i class="fa-solid fa-cloud-sun-rain" style="color: #38bdf8;"></i>' : '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
+            desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : (isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "ছিটেফোঁটা / গুঁড়ি গুঁড়ি বৃষ্টি"),
+            icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
         };
     }
 
-    // Below this point: precip < 0.3mm — NO rain shown regardless of weathercode
-    // (WMO code 51 with 0.1mm = trace moisture, NOT visible drizzle)
-
-    // 4. Fog
+    // 5. Fog
     if (code === 45 || code === 48) {
         return {
             desc: "কুয়াশাচ্ছন্ন",
@@ -1130,58 +1116,37 @@ function getRealCurrentWeatherInfo(current, isNight) {
         };
     }
 
-    // 5. Cloud / Sun Conditions — Tropical Bangladesh correction:
-    // CRITICAL: Open-Meteo inflates cloudcover in humid tropical regions.
-    // The weather model interprets high humidity (70-90% is NORMAL in BD) as clouds.
-    // When there's 0mm precipitation, high humidity is just muggy air, NOT clouds.
-    // Apply a correction factor based on humidity when there's no rain.
-    const humidity = current.relative_humidity_2m || 0;
-    let adjustedCloud = cloud;
-    if (precip < 0.3 && humidity >= 70) {
-        // The higher the humidity with no rain, the more the model over-estimates clouds.
-        // BD reality: 77% humidity + 91% cloud + 0mm rain = actually partly sunny
-        const correction = Math.round((humidity - 70) * 2.0); // 70%→0, 77%→14, 80%→20, 90%→40
-        adjustedCloud = Math.max(cloud - correction, 10);
-    }
-
-    // Use adjustedCloud for sky description
-    if (adjustedCloud >= 90) {
+    // 6. Overcast Sky (Code 3 or cloud >= 75%)
+    if (code === 3 || cloud >= 75) {
         return {
-            desc: isNight ? "ঘন মেঘলা রাত" : "মেঘাচ্ছন্ন আকাশ",
-            icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>'
-        };
-    }
-    if (adjustedCloud >= 80) {
-        return {
-            desc: isNight ? "মেঘলা রাত" : "মেঘলা আকাশ",
+            desc: isNight ? "মেঘাচ্ছন্ন রাত" : "মেঘাচ্ছন্ন আকাশ",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>'
         };
     }
 
-    // After humidity correction, code 3 from API may be wrong — use adjustedCloud only
-    if (adjustedCloud >= 50) {
+    // 7. Mostly Cloudy / Partly Cloudy (Code 2 or cloud >= 45%)
+    if (code === 2 || cloud >= 45) {
         return {
-            desc: isNight ? "আংশিক মেঘলা রাত" : "আংশিক মেঘলা ও রোদ",
+            desc: isNight ? "আংশিক মেঘলা রাত" : "মেঘলা আকাশ",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
         };
     }
 
-    // adjustedCloud 25-49% = mostly sunny
-    if (adjustedCloud >= 25) {
+    // 8. Mostly Sunny / Light Clouds (Code 1 or cloud >= 20%)
+    if (code === 1 || cloud >= 20) {
         return {
             desc: isNight ? "প্রায় পরিষ্কার রাত" : "রোদ ও হালকা মেঘ",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #e2e8f0;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
         };
     }
 
-    // adjustedCloud < 25% = CLEAR / SUNNY
+    // 9. Clear / Sunny (Code 0 or cloud < 20%)
     return {
-        desc: isNight ? "পরিষ্কার রাত" : "রৌদ্রোজ্জ্বল ও পরিষ্কার আকাশ",
+        desc: isNight ? "পরিষ্কার রাত" : "পরিষ্কার ও রৌদ্রোজ্জ্বল",
         icon: isNight ? '<i class="fa-solid fa-moon" style="color: #f3f4f6;"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>'
     };
 }
 
-// ============ UI Update ============
 function updateUI(data) {
     if (!data || !data.current) return;
 
@@ -1214,40 +1179,50 @@ function updateUI(data) {
 }
 
 function getEffectiveWeatherInfo(code, prob, precip, isNight, cloud, humidity) {
-    // Only show rain if precip is significant (>= 0.3mm)
-    if (precip >= 0.3) {
-        if (code >= 95) {
-            return { desc: "বজ্রবৃষ্টি", icon: '<i class="fa-solid fa-cloud-bolt" style="color: #f59e0b;"></i>' };
-        }
-        if (precip >= 5.0) {
-            return { desc: "ভারী বৃষ্টি", icon: '<i class="fa-solid fa-cloud-showers-heavy" style="color: #3b82f6;"></i>' };
-        }
-        if (precip >= 1.0) {
-            return { desc: "মাঝারি বৃষ্টি", icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>' };
-        }
-        return { desc: isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "হালকা বৃষ্টি", icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' };
-    }
-    
-    // No significant rain — apply humidity correction for sky conditions
-    let adjCloud = (cloud !== undefined) ? cloud : 80;
-    const hum = (humidity !== undefined) ? humidity : 70;
-    if (precip < 0.3 && hum >= 70) {
-        const correction = Math.round((hum - 70) * 2.0);
-        adjCloud = Math.max(adjCloud - correction, 10);
-    }
+    const c = cloud !== undefined ? cloud : 50;
 
-    if (adjCloud < 25 || code === 0) return { desc: isNight ? "পরিষ্কার রাত" : "রৌদ্রোজ্জ্বল", icon: isNight ? '<i class="fa-solid fa-moon"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>' };
-    if (adjCloud < 50) return { desc: isNight ? "প্রায় পরিষ্কার" : "রোদ ও হালকা মেঘ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #e2e8f0;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
-    if (adjCloud < 80) return { desc: isNight ? "আংশিক মেঘলা" : "আংশিক মেঘলা ও রোদ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
-    return { desc: isNight ? "মেঘলা রাত" : "মেঘলা আকাশ", icon: isNight ? '<i class="fa-solid fa-cloud-moon"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>' };
+    // 1. Severe Thunderstorms
+    if (code >= 95) {
+        return { desc: "বজ্রসহ বৃষ্টি", icon: '<i class="fa-solid fa-cloud-bolt" style="color: #f59e0b;"></i>' };
+    }
+    // 2. Heavy Rain
+    if (code === 65 || code === 67 || precip >= 4.0) {
+        return { desc: "ভারী বৃষ্টি", icon: '<i class="fa-solid fa-cloud-showers-heavy" style="color: #3b82f6;"></i>' };
+    }
+    // 3. Moderate Rain
+    if (code === 61 || code === 63 || code === 81 || code === 82 || precip >= 1.0) {
+        return { desc: "মাঝারি বৃষ্টি", icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>' };
+    }
+    // 4. Light Drizzle / Spitting Rain
+    if (code === 51 || code === 53 || code === 55 || code === 80 || precip > 0) {
+        return { desc: isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "ছিটেফোঁটা / গুঁড়ি গুঁড়ি বৃষ্টি", icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' };
+    }
+    // 5. Fog
+    if (code === 45 || code === 48) {
+        return { desc: "কুয়াশাচ্ছন্ন", icon: '<i class="fa-solid fa-smog" style="color: #94a3b8;"></i>' };
+    }
+    // 6. Overcast Sky
+    if (code === 3 || c >= 75) {
+        return { desc: isNight ? "মেঘাচ্ছন্ন রাত" : "মেঘাচ্ছন্ন আকাশ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>' };
+    }
+    // 7. Mostly Cloudy
+    if (code === 2 || c >= 45) {
+        return { desc: isNight ? "আংশিক মেঘলা রাত" : "মেঘলা আকাশ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
+    }
+    // 8. Mostly Sunny / Light Clouds
+    if (code === 1 || c >= 20) {
+        return { desc: isNight ? "প্রায় পরিষ্কার রাত" : "রোদ ও হালকা মেঘ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #e2e8f0;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
+    }
+    // 9. Clear / Sunny
+    return { desc: isNight ? "পরিষ্কার রাত" : "পরিষ্কার ও রৌদ্রোজ্জ্বল", icon: isNight ? '<i class="fa-solid fa-moon"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>' };
 }
 
-// Shared function: Calculate effective rain risk from raw probability + actual precipitation
+// Calculate true rain risk without crushing satellite probability
 function getEffectiveRainRisk(prob, precip) {
-    if (precip >= 5.0) return Math.max(prob, 85);
-    if (precip >= 1.0) return Math.max(Math.round(prob * 0.8), 50);
-    if (precip >= 0.3) return Math.max(Math.round(prob * 0.5), 25);
-    return Math.min(Math.round(prob * 0.15), 20);
+    if (precip >= 5.0) return Math.max(prob, 90);
+    if (precip >= 1.0) return Math.max(prob, 70);
+    if (precip >= 0.2) return Math.max(prob, 45);
+    return Math.round(prob); // Honest satellite probability
 }
 
 function updateHourlyForecast(hourly) {
