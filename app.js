@@ -896,23 +896,25 @@ function sendBrowserNotification(title, body) {
 // Combines ECMWF (Europe), GFS (USA), and ICON (Germany) for state-of-the-art accuracy in Bangladesh
 function processMultiModelEnsemble(data) {
     if (!data || !data.hourly) return data;
-    const models = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless'];
+    const models = ['ecmwf_ifs025', 'icon_seamless', 'gfs_seamless'];
+    const weights = { ecmwf_ifs025: 0.50, icon_seamless: 0.30, gfs_seamless: 0.20 };
     const rawHourly = data.hourly;
     const len = rawHourly.time?.length || 0;
 
     // If multi-model keys are absent, fallback gracefully to standard data
     if (!rawHourly['temperature_2m_' + models[0]]) return data;
 
-    function avgArray(field, i) {
-        let sum = 0, count = 0;
+    function weightedAvg(field, i) {
+        let sum = 0, totalW = 0;
         for (const m of models) {
             const val = rawHourly[field + '_' + m]?.[i];
-            if (val !== undefined && val !== null) {
-                sum += val;
-                count++;
+            if (val !== undefined && val !== null && !isNaN(val)) {
+                const w = weights[m] || 0.33;
+                sum += val * w;
+                totalW += w;
             }
         }
-        return count > 0 ? (sum / count) : 0;
+        return totalW > 0 ? (sum / totalW) : 0;
     }
 
     const processedHourly = {
@@ -928,23 +930,42 @@ function processMultiModelEnsemble(data) {
     };
 
     for (let i = 0; i < len; i++) {
-        processedHourly.temperature_2m.push(+avgArray('temperature_2m', i).toFixed(1));
-        processedHourly.relative_humidity_2m.push(Math.round(avgArray('relative_humidity_2m', i)));
-        processedHourly.apparent_temperature.push(+avgArray('apparent_temperature', i).toFixed(1));
-        processedHourly.precipitation_probability.push(Math.round(avgArray('precipitation_probability', i)));
-        processedHourly.precipitation.push(+avgArray('precipitation', i).toFixed(2));
-        processedHourly.windspeed_10m.push(+avgArray('windspeed_10m', i).toFixed(1));
-        processedHourly.cloudcover.push(Math.round(avgArray('cloudcover', i)));
+        const t = +weightedAvg('temperature_2m', i).toFixed(1);
+        const hum = Math.round(weightedAvg('relative_humidity_2m', i));
+        const appT = +weightedAvg('apparent_temperature', i).toFixed(1);
+        const rawProb = Math.round(weightedAvg('precipitation_probability', i));
+        const precip = +weightedAvg('precipitation', i).toFixed(2);
+        const wind = +weightedAvg('windspeed_10m', i).toFixed(1);
+        const cloud = Math.round(weightedAvg('cloudcover', i));
 
-        const codes = models.map(m => rawHourly['weathercode_' + m]?.[i] ?? 0);
-        const precips = models.map(m => rawHourly['precipitation_' + m]?.[i] ?? 0);
-        const maxP = Math.max(...precips);
-        if (maxP >= 0.3) {
-            processedHourly.weathercode.push(Math.max(...codes));
+        const eProb = rawHourly['precipitation_probability_ecmwf_ifs025']?.[i] ?? 0;
+        const effectiveProb = Math.max(rawProb, Math.round(eProb * 0.75));
+
+        const eCode = rawHourly['weathercode_ecmwf_ifs025']?.[i] ?? 0;
+        const iCode = rawHourly['weathercode_icon_seamless']?.[i] ?? 0;
+        const gCode = rawHourly['weathercode_gfs_seamless']?.[i] ?? 0;
+
+        let consensusCode = eCode;
+        if (eCode >= 51 || iCode >= 51 || gCode >= 51) {
+            consensusCode = Math.max(eCode, iCode, gCode);
+        } else if (cloud >= 75) {
+            consensusCode = 3; // Overcast
+        } else if (cloud >= 45) {
+            consensusCode = 2; // Cloudy
+        } else if (cloud >= 20) {
+            consensusCode = 1; // Partly cloudy
         } else {
-            // No significant rain -> take least pessimistic code (avoids false overcast)
-            processedHourly.weathercode.push(Math.min(...codes));
+            consensusCode = 0; // Clear
         }
+
+        processedHourly.temperature_2m.push(t);
+        processedHourly.relative_humidity_2m.push(hum);
+        processedHourly.apparent_temperature.push(appT);
+        processedHourly.precipitation_probability.push(effectiveProb);
+        processedHourly.precipitation.push(precip);
+        processedHourly.windspeed_10m.push(wind);
+        processedHourly.cloudcover.push(cloud);
+        processedHourly.weathercode.push(consensusCode);
     }
 
     data.hourly = processedHourly;
@@ -971,7 +992,6 @@ function processMultiModelEnsemble(data) {
     return data;
 }
 
-// ============ Weather API (Multi-Model Ensemble) ============
 async function fetchWeatherData() {
     if (!appState.location) return;
 
