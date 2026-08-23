@@ -23,6 +23,29 @@ let appState = {
     alertSettings: { alert15: true, alert30: true, alert60: true }
 };
 
+// ============ Global Error Handler (Splash-Screen Safety Net) ============
+window.addEventListener('error', function(e) {
+    console.error('[Jhori Global Error]', e.error || e.message);
+    // If still on loading screen after an error, force transition
+    const loadingScreen = document.getElementById('loading-screen');
+    if (loadingScreen && loadingScreen.classList.contains('active')) {
+        setTimeout(function() {
+            const ls = document.getElementById('loading-screen');
+            if (ls && ls.classList.contains('active')) {
+                document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+                const main = document.getElementById('main-screen');
+                if (main) main.classList.add('active');
+                else {
+                    const setup = document.getElementById('setup-screen');
+                    if (setup) setup.classList.add('active');
+                }
+            }
+        }, 1500);
+    }
+});
+
+
+
 // ============ Silent Background Update Checker ============
 async function checkForUpdates() {
     // Only check background APK updates if inside installed app
@@ -441,7 +464,7 @@ function startWithLocation() {
     }
 
     // Safety timeout: transition after 3s max so app is never frozen
-    const fallbackTimer = setTimeout(showMainOnce, 3000);
+    const fallbackTimer = setTimeout(showMainOnce, 2000);
 
     // Fetch fresh live weather
     fetchWeatherData()
@@ -1295,6 +1318,7 @@ function getEffectiveRainRisk(prob, precip) {
 
 function updateHourlyForecast(hourly) {
     const container = document.getElementById('hourly-forecast');
+    if (!container) return;
     container.innerHTML = '';
 
     const now = new Date();
@@ -1347,6 +1371,7 @@ function updateRainMeter(hourly) {
     const value = document.getElementById('rain-meter-value');
     const text = document.getElementById('rain-meter-text');
 
+    if (!fill || !value || !text) return; // Safety: skip if elements not found
     fill.className = 'rain-meter-fill';
 
     const effectiveRisk = getEffectiveRainRisk(maxProb, maxPrecip);
@@ -1397,6 +1422,7 @@ function updateRainForecastTimeline(data) {
     let startIdx = findCurrentHourIndex(hourly, now);
 
     const container = document.getElementById('rain-timeline');
+    if (!container) return;
     container.innerHTML = '';
 
     let rainWindows = [];

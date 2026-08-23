@@ -3,7 +3,7 @@
 // ব্যাকগ্রাউন্ড আবহাওয়া চেক + নোটিফিকেশন
 // ============================================
 
-const CACHE_NAME = 'jhori-alert-v4';
+const CACHE_NAME = 'jhori-alert-v5';
 const LOCATION_CACHE_KEY = 'jhori-location-data';
 const ALERT_CACHE_KEY = 'jhori-alert-state';
 const WEATHER_CACHE_KEY = 'jhori-weather-bg';
