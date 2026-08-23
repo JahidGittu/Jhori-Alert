@@ -1246,7 +1246,7 @@ function updateUI(data) {
     const now = new Date();
     const currentHour = now.getHours();
     // Use real is_day from API if available, otherwise approximate
-    const isNight = current.is_day !== undefined ? (current.is_day === 0) : (currentHour < 6 || currentHour >= 19);
+    const isNight = currentHour < 6 || currentHour >= 19;
 
     const elTemp = document.getElementById('current-temp'); if (elTemp) elTemp.textContent = toBanglaNumber(Math.round(current.temperature_2m)) + '°';
 
