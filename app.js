@@ -1454,11 +1454,12 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
     let segments = [];
     let curSegment = null;
 
-    for (let i = startIdx; i < Math.min(startIdx + 24, hourly.time.length); i++) {
+    const baseDate = new Date(hourly.time[startIdx]);
+
+    for (let i = startIdx; i < hourly.time.length; i++) {
         const t = new Date(hourly.time[i]);
         const h = t.getHours();
-        const d = t.getDate();
-        const isToday = (d === currentDay);
+        const dayDiff = Math.floor((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate())) / (24 * 3600 * 1000));
 
         const temp = hourly.temperature_2m[i];
         const feels = (hourly.apparent_temperature && hourly.apparent_temperature[i] !== undefined) ? hourly.apparent_temperature[i] : temp;
@@ -1468,49 +1469,34 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const code = hourly.weathercode[i];
         const hum = (hourly.relative_humidity_2m && hourly.relative_humidity_2m[i] !== undefined) ? hourly.relative_humidity_2m[i] : 70;
 
-        let segType = '';
-        let segTitle = '';
-        let segIcon = '🌙';
+        let slotTitle = '';
+        let slotGroupKey = '';
 
-        if (h >= 0 && h < 4) {
-            segType = isToday ? 'today_night' : 'tomorrow_night';
-            segTitle = isToday ? 'আজ রাত' : 'কাল রাত';
-            segIcon = '🌙';
-        } else if (h >= 4 && h < 6) {
-            segType = isToday ? 'today_dawn' : 'tomorrow_dawn';
-            segTitle = isToday ? 'আজ ভোর' : 'কাল ভোর';
-            segIcon = '🌅';
-        } else if (h >= 6 && h < 12) {
-            segType = isToday ? 'today_morning' : 'tomorrow_morning';
-            segTitle = isToday ? 'আজ সকাল' : 'কাল সকাল';
-            segIcon = cloud < 40 ? '☀️' : (cloud < 75 ? '⛅' : '☁️');
+        if (h >= 6 && h < 12) {
+            slotTitle = (dayDiff === 0 ? 'আজ' : (dayDiff === 1 ? 'কাল' : 'পরশু')) + ' সকাল';
+            slotGroupKey = `slot_${dayDiff}_morning`;
         } else if (h >= 12 && h < 18) {
-            segType = isToday ? 'today_afternoon' : 'tomorrow_afternoon';
-            segTitle = isToday ? 'আজ দুপুর ও বিকেল' : 'কাল দুপুর ও বিকেল';
-            segIcon = cloud < 40 ? '☀️' : (cloud < 75 ? '⛅' : '☁️');
+            slotTitle = (dayDiff === 0 ? 'আজ' : (dayDiff === 1 ? 'কাল' : 'পরশু')) + ' দুপুর ও বিকেল';
+            slotGroupKey = `slot_${dayDiff}_afternoon`;
         } else {
-            segType = isToday ? 'today_night' : 'tomorrow_night';
-            segTitle = isToday ? 'আজ রাত' : 'কাল রাত';
-            segIcon = '🌙';
+            const overnightDay = (h < 6) ? (dayDiff - 1) : dayDiff;
+            const prefix = (overnightDay <= 0 ? 'আজ' : (overnightDay === 1 ? 'কাল' : 'পরশু'));
+            slotTitle = `${prefix} রাত ও ভোর`;
+            slotGroupKey = `slot_${overnightDay}_overnight`;
         }
 
-        let groupKey = segType;
-        if ((segType === 'tomorrow_night' || segType === 'tomorrow_dawn') && curSegment && (curSegment.groupKey === 'today_night')) {
-            groupKey = 'today_night';
-        }
-
-        if (!curSegment || curSegment.groupKey !== groupKey) {
-            if (curSegment) segments.push(curSegment);
+        if (!curSegment || curSegment.groupKey !== slotGroupKey) {
+            if (curSegment) {
+                segments.push(curSegment);
+                if (segments.length >= 4) break; // Always collect exactly 4 complete future groups!
+            }
             curSegment = {
-                groupKey: groupKey,
-                type: segType,
-                title: segTitle,
-                isToday: isToday,
-                startIsToday: isToday,
-                endIsToday: isToday,
-                icon: segIcon,
+                groupKey: slotGroupKey,
+                title: slotTitle,
                 startHour: h,
                 endHour: h,
+                startDayDiff: dayDiff,
+                endDayDiff: dayDiff,
                 temps: [temp],
                 feels: [feels],
                 probs: [prob],
@@ -1521,7 +1507,7 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             };
         } else {
             curSegment.endHour = h;
-            curSegment.endIsToday = isToday;
+            curSegment.endDayDiff = dayDiff;
             curSegment.temps.push(temp);
             curSegment.feels.push(feels);
             curSegment.probs.push(prob);
@@ -1531,12 +1517,12 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             curSegment.humids.push(hum);
         }
     }
-    if (curSegment) segments.push(curSegment);
+    if (curSegment && segments.length < 4) segments.push(curSegment);
 
     let segmentCardsHtml = '';
     let lastCardCloudState = null;
 
-    // Check if any segment in the next 24h has rain
+    // Check if any segment in the future cards has rain
     const rainSegments = segments.filter(s => Math.max(...s.precips) >= 0.3);
     const hasAnyRain24h = rainSegments.length > 0;
 
@@ -1550,7 +1536,6 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const avgHumidity = Math.round(seg.humids.reduce((a, b) => a + b, 0) / seg.humids.length);
         const hasThunder = seg.codes.some(c => c >= 95);
 
-        // Apply tropical humidity correction to forecast cloud state
         let avgCloud = rawAvgCloud;
         if (maxPrecip < 0.3 && avgHumidity >= 70) {
             const correction = Math.round((avgHumidity - 70) * 2.0);
@@ -1559,30 +1544,10 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
 
         const startStr = formatHourBangla(seg.startHour);
         const endStr = formatHourBangla(seg.endHour);
+        const endPrefix = (seg.endDayDiff > seg.startDayDiff) ? (seg.endDayDiff === 1 ? 'কাল ' : 'পরশু ') : '';
+        const timeRange = (seg.startHour === seg.endHour) ? startStr : `${startStr} – ${endPrefix}${endStr}`;
 
-        let displayStart = startStr;
-        let displayEnd = endStr;
-        let timeRange = '';
-
-        if (seg.startIsToday && !seg.endIsToday) {
-            // Spans overnight across days (e.g. সন্ধ্যা ৬টা – কাল ভোর ৫টা)
-            displayEnd = 'কাল ' + endStr;
-            timeRange = `${displayStart} – ${displayEnd}`;
-        } else {
-            timeRange = startStr === endStr ? startStr : `${startStr} – ${endStr}`;
-        }
-
-        // Dynamic intelligent title for overnight transition
-        let dynamicTitle = seg.title;
-        if (seg.groupKey === 'today_night' && !seg.endIsToday) {
-            if (seg.endHour >= 4 && seg.endHour <= 5) {
-                dynamicTitle = 'আজ রাত ও ভোর';
-            } else {
-                dynamicTitle = 'আজ রাত';
-            }
-        }
-
-        const cloudState = avgCloud < 30 ? 'পরিষ্কার' : (avgCloud < 80 ? 'আংশিক মেঘলা' : 'মেঘলা');
+        const cloudState = avgCloud < 30 ? 'পরিষ্কার' : (avgCloud < 70 ? 'আংশিক মেঘলা' : 'মেঘলা');
         const tempRangeStr = minTemp === maxTemp ? `${toBanglaNumber(minTemp)}°C` : `${toBanglaNumber(minTemp)}° থেকে ${toBanglaNumber(maxTemp)}°C`;
         const feelsStr = (maxFeels > maxTemp + 2) ? ` (অনুভূত ${toBanglaNumber(maxFeels)}°C)` : '';
 
@@ -1593,22 +1558,20 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             rainDesc = `ভারী বৃষ্টি হতে পারে, আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.।`;
         } else if (maxPrecip >= 1.0) {
             rainDesc = `মাঝারি বৃষ্টি হতে পারে, আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.।`;
-        } else if (maxPrecip >= 0.3) {
+        } else if (maxPrecip >= 0.2 || maxProb >= 35 || seg.codes.some(c => c === 51 || c === 53 || c === 80)) {
             rainDesc = `হালকা বৃষ্টি বা ছিটেফোঁটার সম্ভাবনা।`;
         } else {
             rainDesc = 'বৃষ্টির সম্ভাবনা নেই।';
         }
 
-        // Recalculate icon with humidity-corrected cloud
         const isNightSegment = seg.startHour >= 18 || seg.startHour < 6;
-        let cardIcon = isNightSegment ? '🌙' : (avgCloud < 40 ? '☀️' : (avgCloud < 80 ? '⛅' : '☁️'));
+        let cardIcon = isNightSegment ? '🌙' : (avgCloud < 35 ? '☀️' : (avgCloud < 70 ? '⛅' : '☁️'));
         if (hasThunder && maxPrecip >= 1.0) cardIcon = '⛈️';
         else if (maxPrecip >= 1.0) cardIcon = '🌧️';
-        else if (maxPrecip >= 0.3) cardIcon = '🌦️';
+        else if (maxPrecip >= 0.2 || maxProb >= 35 || seg.codes.some(c => c === 51 || c === 53 || c === 80)) cardIcon = '🌦️';
 
-        // Intelligent Non-Repetitive Card Text
         let cardText = '';
-        if (maxPrecip >= 0.3) {
+        if (maxPrecip >= 0.2 || maxProb >= 35 || seg.codes.some(c => c === 51 || c === 53 || c === 80)) {
             cardText = `${rainDesc} আকাশ ${cloudState} থাকবে, তাপমাত্রা ${tempRangeStr}${feelsStr}।`;
         } else if (idx === 0 || cloudState !== lastCardCloudState) {
             cardText = `আকাশ ${cloudState} থাকবে। তাপমাত্রা ${tempRangeStr}${feelsStr}। ${rainDesc}`;
@@ -1621,7 +1584,7 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             <div class="forecast-segment-card">
                 <div class="segment-header">
                     <span class="segment-icon">${cardIcon}</span>
-                    <span class="segment-title">${dynamicTitle} (${timeRange})</span>
+                    <span class="segment-title">${seg.title} (${timeRange})</span>
                 </div>
                 <div class="segment-desc">${cardText}</div>
             </div>
