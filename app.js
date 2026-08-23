@@ -405,14 +405,55 @@ function showLoadingThenSetup() {
 function startWithLocation() {
     showScreen('loading-screen');
     const locName = getLocationDisplayName();
-    const elLoad = document.getElementById('loading-status'); if (elLoad) elLoad.textContent = locName + ' এর আবহাওয়া লোড হচ্ছে...';
-    fetchWeatherData().then(() => {
-        setTimeout(() => {
-            showScreen('main-screen');
-            updateHeaderLocation();
-            startPeriodicCheck();
-        }, 2000);
-    });
+    const elLoad = document.getElementById('loading-status'); 
+    if (elLoad) elLoad.textContent = locName + ' এর আবহাওয়া লোড হচ্ছে...';
+
+    // 1. Check if cached weather exists for instant rendering
+    let hasRenderedCache = false;
+    try {
+        const cached = localStorage.getItem('jhori_weather_cache');
+        if (cached) {
+            const { data, timestamp } = JSON.parse(cached);
+            if (data && data.current) {
+                appState.weatherData = data;
+                updateUI(data);
+                updateRainForecastTimeline(data);
+                updateHeaderLocation();
+                hasRenderedCache = true;
+            }
+        }
+    } catch (e) {
+        console.warn('Cache parse error on startup:', e);
+    }
+
+    let transitioned = false;
+    function safeShowMain() {
+        if (transitioned) return;
+        transitioned = true;
+        showScreen('main-screen');
+        updateHeaderLocation();
+        startPeriodicCheck();
+    }
+
+    // If cache is ready, show main screen quickly (within 600ms for smooth splash)
+    if (hasRenderedCache) {
+        setTimeout(safeShowMain, 600);
+    }
+
+    // Safety fallback: GUARANTEE splash screen is dismissed within 2.5s no matter what
+    const safetyTimer = setTimeout(safeShowMain, 2500);
+
+    // Fetch fresh live weather data in background / parallel
+    fetchWeatherData()
+        .then(() => {
+            clearTimeout(safetyTimer);
+            safeShowMain();
+        })
+        .catch((err) => {
+            console.error('Initial weather fetch failed:', err);
+            clearTimeout(safetyTimer);
+            safeShowMain();
+        });
 }
 
 function updateHeaderLocation() {
@@ -1005,7 +1046,11 @@ async function fetchWeatherData() {
         `&timezone=Asia/Dhaka&forecast_days=3`;
 
     try {
-        const response = await fetch(url);
+        const controller = new AbortController();
+        const fetchTimeout = setTimeout(() => controller.abort(), 6000); // 6s timeout max
+
+        const response = await fetch(url, { signal: controller.signal });
+        clearTimeout(fetchTimeout);
         if (!response.ok) throw new Error('API error: ' + response.status);
         let data = await response.json();
 
