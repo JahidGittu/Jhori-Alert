@@ -1011,14 +1011,16 @@ function processMultiModelEnsemble(data) {
 
     data.hourly = processedHourly;
 
-    // Calculate ensemble current from current hour index
+    // Calculate ensemble current from exact current hour index
     const now = new Date();
-    let currentIdx = 0;
-    for (let i = 0; i < processedHourly.time.length; i++) {
-        if (new Date(processedHourly.time[i]) >= now) {
-            currentIdx = i;
-            break;
-        }
+    const curH = now.getHours();
+    const curD = now.getDate();
+    let currentIdx = processedHourly.time.findIndex(t => {
+        const d = new Date(t);
+        return d.getHours() === curH && d.getDate() === curD;
+    });
+    if (currentIdx === -1) {
+        currentIdx = 0;
     }
 
     if (!data.current) data.current = {};
