@@ -1605,14 +1605,15 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
 
         const startStr = formatHourBangla(seg.startHour);
         const endStr = formatHourBangla(seg.endHour);
-        let timePhrase = '';
 
-        if (seg.startIsToday && !seg.endIsToday) {
-            timePhrase = `আজ ${startStr} থেকে কাল ${endStr} পর্যন্ত`;
-        } else if (seg.startIsToday) {
-            timePhrase = startStr === endStr ? `আজ ${startStr}` : `আজ ${startStr} থেকে ${endStr} পর্যন্ত`;
+        const startPrefix = seg.startDayDiff === 0 ? 'আজ ' : (seg.startDayDiff === 1 ? 'কাল ' : 'পরশু ');
+        const endPrefix = (seg.endDayDiff > seg.startDayDiff) ? (seg.endDayDiff === 1 ? 'কাল ' : (seg.endDayDiff === 2 ? 'পরশু ' : '')) : '';
+
+        let timePhrase = '';
+        if (seg.startHour === seg.endHour) {
+            timePhrase = `${startPrefix}${startStr}`;
         } else {
-            timePhrase = startStr === endStr ? `কাল ${startStr}` : `কাল ${startStr} থেকে ${endStr} পর্যন্ত`;
+            timePhrase = `${startPrefix}${startStr} থেকে ${endPrefix}${endStr} পর্যন্ত`;
         }
 
         let skyDesc = 'আংশিক মেঘলা';
