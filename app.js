@@ -1813,21 +1813,21 @@ function checkTimedAlerts(data) {
         const rainType = getRainType(precip, code);
         const timeStr = formatHourBangla(t.getHours());
 
-        if (appState.alertSettings.alert60 && diffMin >= 50 && diffMin <= 70) {
+        if (appState.alertSettings.alert60 && diffMin >= 45 && diffMin <= 75) {
             const key = '60_' + i;
             if (!appState.alertsGiven[key]) {
                 appState.alertsGiven[key] = true;
                 triggerTimedAlert('আর ১ ঘন্টার মধ্যে ' + rainType + ' শুরু হতে পারে (' + timeStr + ')। ছাতা রাখুন।', 'medium');
             }
         }
-        if (appState.alertSettings.alert30 && diffMin >= 20 && diffMin <= 40) {
+        if (appState.alertSettings.alert30 && diffMin >= 20 && diffMin < 45) {
             const key = '30_' + i;
             if (!appState.alertsGiven[key]) {
                 appState.alertsGiven[key] = true;
                 triggerTimedAlert('আর ৩০ মিনিটে ' + rainType + ' শুরু হতে পারে। আশ্রয় নিন।', 'high');
             }
         }
-        if (appState.alertSettings.alert15 && diffMin >= 10 && diffMin <= 20) {
+        if (appState.alertSettings.alert15 && diffMin >= 5 && diffMin < 20) {
             const key = '15_' + i;
             if (!appState.alertsGiven[key]) {
                 appState.alertsGiven[key] = true;

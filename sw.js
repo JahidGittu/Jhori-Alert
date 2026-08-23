@@ -237,7 +237,7 @@ async function analyzeAndNotify(weatherData, location, settings) {
         const locationName = location.upazila || location.area || location.name || 'আপনার এলাকা';
 
         // 60 min alert
-        if (settings.alert60 && diffMin >= 50 && diffMin <= 70) {
+        if (settings.alert60 && diffMin >= 45 && diffMin <= 75) {
             const key = `60_${i}_${currentDate}`;
             if (!sentAlerts[key]) {
                 sentAlerts[key] = { date: currentDate, time: Date.now() };
@@ -251,7 +251,7 @@ async function analyzeAndNotify(weatherData, location, settings) {
         }
 
         // 30 min alert
-        if (settings.alert30 && diffMin >= 20 && diffMin <= 40) {
+        if (settings.alert30 && diffMin >= 20 && diffMin < 45) {
             const key = `30_${i}_${currentDate}`;
             if (!sentAlerts[key]) {
                 sentAlerts[key] = { date: currentDate, time: Date.now() };
@@ -265,7 +265,7 @@ async function analyzeAndNotify(weatherData, location, settings) {
         }
 
         // 15 min alert
-        if (settings.alert15 && diffMin >= 10 && diffMin <= 20) {
+        if (settings.alert15 && diffMin >= 5 && diffMin < 20) {
             const key = `15_${i}_${currentDate}`;
             if (!sentAlerts[key]) {
                 sentAlerts[key] = { date: currentDate, time: Date.now() };
