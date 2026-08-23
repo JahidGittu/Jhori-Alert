@@ -1147,7 +1147,7 @@ function getRealCurrentWeatherInfo(current, isNight) {
     // 7. Mostly Cloudy / Partly Cloudy (Code 2 or cloud >= 45%)
     if (code === 2 || cloud >= 45) {
         return {
-            desc: isNight ? "আংশিক মেঘলা রাত" : "মেঘলা আকাশ",
+            desc: isNight ? "আংশিক মেঘলা রাত" : "রোদ ও মেঘের খেলা",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
         };
     }
@@ -1227,7 +1227,7 @@ function getEffectiveWeatherInfo(code, prob, precip, isNight, cloud, humidity) {
     }
     // 7. Mostly Cloudy
     if (code === 2 || c >= 45) {
-        return { desc: isNight ? "আংশিক মেঘলা রাত" : "মেঘলা আকাশ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
+        return { desc: isNight ? "আংশিক মেঘলা রাত" : "রোদ ও মেঘের খেলা", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
     }
     // 8. Mostly Sunny / Light Clouds
     if (code === 1 || c >= 20) {
