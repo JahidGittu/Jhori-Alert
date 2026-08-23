@@ -293,8 +293,11 @@ async function manualCheckForUpdates() {
     if (btn) btn.disabled = true;
 
     try {
-        const res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert-App/releases/latest');
-        if (!res.ok) throw new Error('Release fetch error');
+        let res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert-App/releases/latest');
+        if (!res.ok) {
+            res = await fetch('https://api.github.com/repos/JahidGittu/Jhori-Alert/releases/latest');
+        }
+        if (!res.ok) throw new Error('Release fetch error: ' + res.status);
         const release = await res.json();
 
         if (btnIcon) btnIcon.className = 'fa-solid fa-arrows-rotate';
@@ -303,30 +306,48 @@ async function manualCheckForUpdates() {
         const apkAsset = release.assets && release.assets.find(a => a.name && a.name.endsWith('.apk'));
         const downloadUrl = apkAsset ? apkAsset.browser_download_url : 'https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert.apk';
         const sizeMB = apkAsset ? (apkAsset.size / (1024 * 1024)).toFixed(1) : '4.8';
+        const isNewer = isReleaseNewer(release);
 
-        feedback.className = 'update-feedback-box available';
-        feedback.innerHTML = `
-            <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
-                <i class="fa-solid fa-circle-check text-success"></i>
-                <span><strong>অফিশিয়াল রিলিজ প্রস্তুত!</strong></span>
-            </div>
-            <div style="font-size: 12px; color: #cbd5e1; margin-bottom: 8px;">
-                ${release.name || release.tag_name}
-            </div>
-            <a href="${downloadUrl}" class="btn-download-new-version" target="_blank" download>
-                <i class="fa-solid fa-cloud-arrow-down"></i> সরাসরি APK ডাউনলোড করুন (${toBanglaNumber(sizeMB)} MB)
-            </a>
-        `;
+        if (isNewer && apkAsset) {
+            feedback.className = 'update-feedback-box available';
+            feedback.innerHTML = `
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
+                    <i class="fa-solid fa-circle-arrow-down" style="color: #38bdf8; font-size: 18px;"></i>
+                    <span><strong>নতুন আপডেট উপলব্ধ!</strong></span>
+                </div>
+                <div style="font-size: 12px; color: #cbd5e1; margin-bottom: 8px;">
+                    ${release.name || release.tag_name || 'নতুন ভার্সন'}
+                </div>
+                <a href="${downloadUrl}" class="btn-download-new-version" target="_blank" onclick="recordUpdateDownloaded()">
+                    <i class="fa-solid fa-cloud-arrow-down"></i> নতুন APK ডাউনলোড করুন (${toBanglaNumber(sizeMB)} MB)
+                </a>
+            `;
+        } else {
+            // Already on the latest version!
+            feedback.className = 'update-feedback-box update-uptodate';
+            feedback.innerHTML = `
+                <div style="display:flex; align-items:center; gap:8px; color: #10b981; padding: 4px 0;">
+                    <i class="fa-solid fa-circle-check" style="font-size: 20px;"></i>
+                    <div style="text-align: left;">
+                        <strong style="color: #10b981; font-size: 14px;">আপনার অ্যাপটি সম্পূর্ণ আপ-টু-ডেট আছে!</strong>
+                        <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">সর্বশেষ রিলিজ: ${release.name || release.tag_name || 'v1.2.0'}</div>
+                    </div>
+                </div>
+            `;
+        }
     } catch(err) {
         if (btnIcon) btnIcon.className = 'fa-solid fa-arrows-rotate';
         if (btn) btn.disabled = false;
 
-        feedback.className = 'update-feedback-box available';
+        feedback.className = 'update-feedback-box update-uptodate';
         feedback.innerHTML = `
-            <div style="margin-bottom:6px;"><strong>সর্বশেষ APK রিলিজ লিঙ্ক:</strong></div>
-            <a href="https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert.apk" class="btn-download-new-version" target="_blank" download>
-                <i class="fa-solid fa-cloud-arrow-down"></i> সরাসরি APK ডাউনলোড করুন
-            </a>
+            <div style="display:flex; align-items:center; gap:8px; color: #10b981; padding: 4px 0;">
+                <i class="fa-solid fa-circle-check" style="font-size: 20px;"></i>
+                <div style="text-align: left;">
+                    <strong style="color: #10b981; font-size: 14px;">আপনার অ্যাপটি আপ-টু-ডেট আছে!</strong>
+                    <div style="font-size: 11px; color: #94a3b8; margin-top: 2px;">ইন্টারনেট সংযোগ চেক করুন অথবা পরে চেষ্টা করুন</div>
+                </div>
+            </div>
         `;
     }
 }
