@@ -1136,31 +1136,31 @@ function getRealCurrentWeatherInfo(current, isNight) {
         };
     }
 
-    // 6. Overcast Sky (Code 3 or cloud >= 70%)
-    if (code === 3 || cloud >= 70) {
+    // 6. Overcast / Mostly Cloudy (cloud >= 60% or code 3)
+    if (code === 3 || cloud >= 60) {
         return {
             desc: isNight ? "মেঘাচ্ছন্ন রাত" : "মেঘলা আকাশ",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>'
         };
     }
 
-    // 7. Partly Cloudy with Sun (cloud 40% - 69%)
-    if (code === 2 || cloud >= 40) {
+    // 7. Partly Cloudy (cloud 35% - 59%)
+    if (code === 2 || cloud >= 35) {
         return {
             desc: isNight ? "আংশিক মেঘলা রাত" : "আংশিক মেঘলা",
-            icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
+            icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud" style="color: #cbd5e1;"></i>'
         };
     }
 
-    // 8. Mostly Sunny / Light Clouds (cloud 20% - 39%)
-    if (code === 1 || cloud >= 20) {
+    // 8. Mostly Sunny / Light Clouds (cloud 15% - 34%)
+    if (code === 1 || cloud >= 15) {
         return {
             desc: isNight ? "প্রায় পরিষ্কার রাত" : "রোদ ও হালকা মেঘ",
             icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #e2e8f0;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>'
         };
     }
 
-    // 9. Clear / Sunny (cloud < 20%)
+    // 9. Clear / Sunny (cloud < 15%)
     return {
         desc: isNight ? "পরিষ্কার রাত" : "পরিষ্কার ও রৌদ্রোজ্জ্বল",
         icon: isNight ? '<i class="fa-solid fa-moon" style="color: #f3f4f6;"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>'
@@ -1215,26 +1215,26 @@ function getEffectiveWeatherInfo(code, prob, precip, isNight, cloud, humidity) {
     }
     // 4. Light Drizzle / Spitting Rain
     if (code === 51 || code === 53 || code === 55 || code === 80 || precip > 0) {
-        return { desc: isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "ছিটেফোঁটা / গুঁড়ি গুঁড়ি বৃষ্টি", icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' };
+        return { desc: isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "গুঁড়ি গুঁড়ি বৃষ্টি / ছিটেফোঁটা", icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' };
     }
     // 5. Fog
     if (code === 45 || code === 48) {
         return { desc: "কুয়াশাচ্ছন্ন", icon: '<i class="fa-solid fa-smog" style="color: #94a3b8;"></i>' };
     }
-    // 6. Overcast Sky
-    if (code === 3 || c >= 75) {
-        return { desc: isNight ? "মেঘাচ্ছন্ন রাত" : "মেঘাচ্ছন্ন আকাশ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>' };
+    // 6. Overcast / Mostly Cloudy (cloud >= 60% or code 3)
+    if (code === 3 || c >= 60) {
+        return { desc: isNight ? "মেঘাচ্ছন্ন রাত" : "মেঘলা আকাশ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #94a3b8;"></i>' : '<i class="fa-solid fa-cloud" style="color: #94a3b8;"></i>' };
     }
-    // 7. Mostly Cloudy
-    if (code === 2 || c >= 45) {
-        return { desc: isNight ? "আংশিক মেঘলা রাত" : "রোদ ও মেঘের খেলা", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
+    // 7. Partly Cloudy (cloud 35% - 59%)
+    if (code === 2 || c >= 35) {
+        return { desc: isNight ? "আংশিক মেঘলা রাত" : "আংশিক মেঘলা", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #cbd5e1;"></i>' : '<i class="fa-solid fa-cloud" style="color: #cbd5e1;"></i>' };
     }
-    // 8. Mostly Sunny / Light Clouds
-    if (code === 1 || c >= 20) {
+    // 8. Mostly Sunny / Light Clouds (cloud 15% - 34%)
+    if (code === 1 || c >= 15) {
         return { desc: isNight ? "প্রায় পরিষ্কার রাত" : "রোদ ও হালকা মেঘ", icon: isNight ? '<i class="fa-solid fa-cloud-moon" style="color: #e2e8f0;"></i>' : '<i class="fa-solid fa-cloud-sun" style="color: #fbbf24;"></i>' };
     }
     // 9. Clear / Sunny
-    return { desc: isNight ? "পরিষ্কার রাত" : "পরিষ্কার ও রৌদ্রোজ্জ্বল", icon: isNight ? '<i class="fa-solid fa-moon"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>' };
+    return { desc: isNight ? "পরিষ্কার রাত" : "পরিষ্কার ও রৌদ্রোজ্জ্বল", icon: isNight ? '<i class="fa-solid fa-moon" style="color: #f3f4f6;"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>' };
 }
 
 // Calculate true rain risk without crushing satellite probability
