@@ -1066,8 +1066,7 @@ async function fetchWeatherData() {
     // Query 3 world-leading models: ECMWF (Europe), GFS (USA), ICON (Germany)
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
         `&hourly=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,precipitation,weathercode,windspeed_10m,cloudcover` +
-        `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weathercode,windspeed_10m,cloudcover` +
-        `&models=ecmwf_ifs025,gfs_seamless,icon_seamless` +
+        `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weathercode,windspeed_10m,cloudcover,is_day` +
         `&timezone=Asia/Dhaka&forecast_days=3`;
 
     try {
@@ -1079,10 +1078,10 @@ async function fetchWeatherData() {
         if (!response.ok) throw new Error('API error: ' + response.status);
         let data = await response.json();
 
-        // Process Multi-Model Ensemble
-        data = processMultiModelEnsemble(data);
+        // Standard API already provides best observation + forecast blend
+        // No multi-model processing needed
 
-        console.log('Multi-Model Ensemble Weather data received:', {
+        console.log('Real-time weather data received:', {
             lat: data.latitude,
             lon: data.longitude,
             currentTemp: data.current?.temperature_2m,
@@ -1246,7 +1245,8 @@ function updateUI(data) {
 
     const now = new Date();
     const currentHour = now.getHours();
-    const isNight = currentHour < 6 || currentHour >= 19;
+    // Use real is_day from API if available, otherwise approximate
+    const isNight = current.is_day !== undefined ? (current.is_day === 0) : (currentHour < 6 || currentHour >= 19);
 
     const elTemp = document.getElementById('current-temp'); if (elTemp) elTemp.textContent = toBanglaNumber(Math.round(current.temperature_2m)) + '°';
 
@@ -1541,13 +1541,13 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const h = t.getHours();
         const dayDiff = Math.floor((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate())) / (24 * 3600 * 1000));
 
-        const temp = (hourly.temperature_2m && hourly.temperature_2m[i] !== undefined) ? hourly.temperature_2m[i] : (hourly.temperature_2m_ecmwf_ifs025?.[i] || 28);
+        const temp = (hourly.temperature_2m && hourly.temperature_2m[i] !== undefined) ? hourly.temperature_2m[i] : 28;
         const feels = (hourly.apparent_temperature && hourly.apparent_temperature[i] !== undefined) ? hourly.apparent_temperature[i] : temp;
-        const prob = (hourly.precipitation_probability && hourly.precipitation_probability[i] !== undefined) ? hourly.precipitation_probability[i] : (hourly.precipitation_probability_ecmwf_ifs025?.[i] || 0);
-        const precip = (hourly.precipitation && hourly.precipitation[i] !== undefined) ? hourly.precipitation[i] : (hourly.precipitation_ecmwf_ifs025?.[i] || 0);
-        const cloud = (hourly.cloudcover && hourly.cloudcover[i] !== undefined) ? hourly.cloudcover[i] : (hourly.cloudcover_ecmwf_ifs025?.[i] || 50);
-        const code = (hourly.weathercode && hourly.weathercode[i] !== undefined) ? hourly.weathercode[i] : (hourly.weathercode_ecmwf_ifs025?.[i] || 2);
-        const hum = (hourly.relative_humidity_2m && hourly.relative_humidity_2m[i] !== undefined) ? hourly.relative_humidity_2m[i] : (hourly.relative_humidity_2m_ecmwf_ifs025?.[i] || 70);
+        const prob = (hourly.precipitation_probability && hourly.precipitation_probability[i] !== undefined) ? hourly.precipitation_probability[i] : 0;
+        const precip = (hourly.precipitation && hourly.precipitation[i] !== undefined) ? hourly.precipitation[i] : 0;
+        const cloud = (hourly.cloudcover && hourly.cloudcover[i] !== undefined) ? hourly.cloudcover[i] : 50;
+        const code = (hourly.weathercode && hourly.weathercode[i] !== undefined) ? hourly.weathercode[i] : 2;
+        const hum = (hourly.relative_humidity_2m && hourly.relative_humidity_2m[i] !== undefined) ? hourly.relative_humidity_2m[i] : 70;
 
         let slotTitle = '';
         let slotGroupKey = '';
