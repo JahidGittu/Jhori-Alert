@@ -408,13 +408,13 @@ function startWithLocation() {
     const elLoad = document.getElementById('loading-status'); 
     if (elLoad) elLoad.textContent = locName + ' এর আবহাওয়া লোড হচ্ছে...';
 
-    // 1. Check if cached weather exists for instant rendering
+    // 1. Try to load cached weather for instant render
     let hasRenderedCache = false;
     try {
         const cached = localStorage.getItem('jhori_weather_cache');
         if (cached) {
-            const { data, timestamp } = JSON.parse(cached);
-            if (data && data.current) {
+            const { data } = JSON.parse(cached);
+            if (data && data.current && data.hourly) {
                 appState.weatherData = data;
                 updateUI(data);
                 updateRainForecastTimeline(data);
@@ -427,7 +427,7 @@ function startWithLocation() {
     }
 
     let transitioned = false;
-    function safeShowMain() {
+    function showMainOnce() {
         if (transitioned) return;
         transitioned = true;
         showScreen('main-screen');
@@ -435,24 +435,24 @@ function startWithLocation() {
         startPeriodicCheck();
     }
 
-    // If cache is ready, show main screen quickly (within 600ms for smooth splash)
+    // If cache is present, transition to main screen smoothly in 400ms
     if (hasRenderedCache) {
-        setTimeout(safeShowMain, 600);
+        setTimeout(showMainOnce, 400);
     }
 
-    // Safety fallback: GUARANTEE splash screen is dismissed within 2.5s no matter what
-    const safetyTimer = setTimeout(safeShowMain, 2500);
+    // Safety timeout: transition after 3s max so app is never frozen
+    const fallbackTimer = setTimeout(showMainOnce, 3000);
 
-    // Fetch fresh live weather data in background / parallel
+    // Fetch fresh live weather
     fetchWeatherData()
         .then(() => {
-            clearTimeout(safetyTimer);
-            safeShowMain();
+            clearTimeout(fallbackTimer);
+            showMainOnce();
         })
         .catch((err) => {
             console.error('Initial weather fetch failed:', err);
-            clearTimeout(safetyTimer);
-            safeShowMain();
+            clearTimeout(fallbackTimer);
+            showMainOnce();
         });
 }
 
@@ -1167,8 +1167,9 @@ function getRealCurrentWeatherInfo(current, isNight) {
         };
     }
 
-    // 4. Light Rain / Drizzle / Spitting Rain (WMO codes 51, 53, 55, 80 or any detectable precipitation)
-    if (code === 51 || code === 53 || code === 55 || code === 80 || precip > 0) {
+    // 4. Light Rain / Drizzle / Spitting Rain (Only if measurable precipitation >= 0.1mm OR humidity >= 94% with drizzle code)
+    const hum = current.relative_humidity_2m || 70;
+    if ((code === 51 || code === 53 || code === 55 || code === 80) && (precip >= 0.1 || hum >= 94)) {
         return {
             desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : (isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "গুঁড়ি গুঁড়ি বৃষ্টি / ছিটেফোঁটা"),
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
@@ -1377,11 +1378,14 @@ function updateRainMeter(hourly) {
 }
 
 function findCurrentHourIndex(hourly, now) {
-    for (let i = 0; i < hourly.time.length; i++) {
-        const t = new Date(hourly.time[i]);
-        if (t >= now) return i;
-    }
-    return 0;
+    if (!hourly || !hourly.time) return 0;
+    const curH = now.getHours();
+    const curD = now.getDate();
+    const idx = hourly.time.findIndex(t => {
+        const d = new Date(t);
+        return d.getHours() === curH && d.getDate() === curD;
+    });
+    return idx !== -1 ? idx : 0;
 }
 
 // ============ Rain Forecast Timeline ============
@@ -2136,7 +2140,14 @@ function speakForecast() {
         appState.detailedForecastAudio = res.audioScript;
     }
 
-    const textToSpeak = appState.detailedForecastAudio || appState.forecastMessage || (getLocationDisplayName() + ' এলাকার আবহাওয়া স্বাভাবিক আছে।');
+    let textToSpeak = appState.detailedForecastAudio || appState.forecastMessage;
+    if (!textToSpeak) {
+        const loc = getLocationDisplayName();
+        const curDesc = document.getElementById('weather-desc')?.textContent || 'স্বাভাবিক';
+        const curTemp = document.getElementById('current-temp')?.textContent || '২৯';
+        textToSpeak = loc + ' এলাকায় বর্তমানে ' + curDesc + ' রয়েছে, তাপমাত্রা প্রায় ' + curTemp + ' ডিগ্রি সেলসিয়াস।';
+    }
+
     if (textToSpeak) {
         speakBangla(textToSpeak);
     }
