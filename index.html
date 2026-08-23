@@ -425,6 +425,7 @@
                 navigator.serviceWorker.register('./sw.js')
                     .then(async (reg) => {
                         console.log('PWA Service Worker registered:', reg.scope);
+                        reg.update(); // Check for fresh SW & assets on every launch
                         
                         // Register Periodic Background Sync (Chromium-based browsers)
                         if ('periodicSync' in reg) {

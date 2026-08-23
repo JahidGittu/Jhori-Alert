@@ -81,16 +81,22 @@ function isReleaseNewer(release) {
         }
     }
 
-    // 3. Fallback: check installed time
+    // 3. Fallback: Compare publication time with app install/download timestamp
     const publishedAt = release.published_at ? new Date(release.published_at).getTime() : 0;
     const installedTime = parseInt(localStorage.getItem('jhori_installed_time') || '0', 10);
-    return publishedAt > 0 && publishedAt > (installedTime + 10 * 60 * 1000);
+    if (installedTime === 0) {
+        // First run on device — set current time so current release is marked as installed
+        localStorage.setItem('jhori_installed_time', Date.now().toString());
+        return false;
+    }
+    // Only newer if release was published AFTER the app was installed
+    return publishedAt > 0 && publishedAt > (installedTime + 15 * 60 * 1000);
 }
 
 // manualCheckForUpdates is defined below in the Interactive Manual Update Checker section
 
 function recordUpdateDownloaded() {
-    localStorage.setItem('jhori_installed_time', (Date.now() + 60000).toString());
+    localStorage.setItem('jhori_installed_time', (Date.now() + 2 * 60 * 60 * 1000).toString());
 }
 
 function showUpdateBanner(downloadUrl, version) {
@@ -368,6 +374,10 @@ document.addEventListener('DOMContentLoaded', () => {
         divSelect.appendChild(opt);
     });
 
+    // Initialize install timestamp
+    if (!localStorage.getItem('jhori_installed_time')) {
+        localStorage.setItem('jhori_installed_time', Date.now().toString());
+    }
     loadAlertSettings();
     checkNotificationSupport();
     
