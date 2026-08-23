@@ -1466,7 +1466,7 @@ function updateRainForecastTimeline(data) {
     }
     if (currentWindow) rainWindows.push(currentWindow);
 
-    generateForecastSummary(rainWindows);
+    generateForecastSummary(hourly);
 }
 
 function getRainType(precip, code) {
@@ -1477,23 +1477,27 @@ function getRainType(precip, code) {
     return 'গুঁড়ি গুঁড়ি বৃষ্টি';
 }
 
-function generateForecastSummary(rainWindows) {
-    if (!appState.weatherData || !appState.weatherData.hourly) return;
+function generateForecastSummary(hourlyData) {
+    const hourly = hourlyData || (appState.weatherData && appState.weatherData.hourly);
+    if (!hourly || !hourly.time) return;
 
-    const hourly = appState.weatherData.hourly;
     const now = new Date();
     const startIdx = findCurrentHourIndex(hourly, now);
 
     const summaryEl = document.getElementById('forecast-summary');
-    const result = generateIntelligent24HourForecast(hourly, startIdx);
-
-    if (summaryEl) {
-        summaryEl.innerHTML = result.cardsHtml;
-        summaryEl.style.display = 'flex';
+    try {
+        const result = generateIntelligent24HourForecast(hourly, startIdx);
+        if (summaryEl && result && result.cardsHtml) {
+            summaryEl.innerHTML = result.cardsHtml;
+            summaryEl.style.display = 'flex';
+        }
+        if (result) {
+            appState.detailedForecastAudio = result.audioScript;
+            appState.forecastMessage = result.audioScript;
+        }
+    } catch (err) {
+        console.error('Error generating forecast cards:', err);
     }
-
-    appState.detailedForecastAudio = result.audioScript;
-    appState.forecastMessage = result.audioScript;
 }
 
 // Generate intelligent 24-hour summary & audio (Today Night, Tomorrow Morning, Afternoon, Tomorrow Night)
@@ -1512,13 +1516,13 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const h = t.getHours();
         const dayDiff = Math.floor((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate())) / (24 * 3600 * 1000));
 
-        const temp = hourly.temperature_2m[i];
+        const temp = (hourly.temperature_2m && hourly.temperature_2m[i] !== undefined) ? hourly.temperature_2m[i] : (hourly.temperature_2m_ecmwf_ifs025?.[i] || 28);
         const feels = (hourly.apparent_temperature && hourly.apparent_temperature[i] !== undefined) ? hourly.apparent_temperature[i] : temp;
-        const prob = hourly.precipitation_probability[i];
-        const precip = hourly.precipitation[i] || 0;
-        const cloud = (hourly.cloudcover && hourly.cloudcover[i] !== undefined) ? hourly.cloudcover[i] : 50;
-        const code = hourly.weathercode[i];
-        const hum = (hourly.relative_humidity_2m && hourly.relative_humidity_2m[i] !== undefined) ? hourly.relative_humidity_2m[i] : 70;
+        const prob = (hourly.precipitation_probability && hourly.precipitation_probability[i] !== undefined) ? hourly.precipitation_probability[i] : (hourly.precipitation_probability_ecmwf_ifs025?.[i] || 0);
+        const precip = (hourly.precipitation && hourly.precipitation[i] !== undefined) ? hourly.precipitation[i] : (hourly.precipitation_ecmwf_ifs025?.[i] || 0);
+        const cloud = (hourly.cloudcover && hourly.cloudcover[i] !== undefined) ? hourly.cloudcover[i] : (hourly.cloudcover_ecmwf_ifs025?.[i] || 50);
+        const code = (hourly.weathercode && hourly.weathercode[i] !== undefined) ? hourly.weathercode[i] : (hourly.weathercode_ecmwf_ifs025?.[i] || 2);
+        const hum = (hourly.relative_humidity_2m && hourly.relative_humidity_2m[i] !== undefined) ? hourly.relative_humidity_2m[i] : (hourly.relative_humidity_2m_ecmwf_ifs025?.[i] || 70);
 
         let slotTitle = '';
         let slotGroupKey = '';
