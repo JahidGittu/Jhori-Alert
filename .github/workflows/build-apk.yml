@@ -23,7 +23,7 @@ jobs:
           node-version: 22
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'zulu'
           java-version: '21'
@@ -858,7 +858,7 @@ jobs:
                 '- 📶 **১০০% অফলাইন আইকন ও ক্যাশ সাপোর্ট:** ইন্টারনেট বন্ধ থাকলেও সম্পূর্ণ কার্যক্ষমতা\n' +
                 '- 🔄 **স্মার্ট অটো ও ম্যানুয়াল আপডেট চেকার:** আপ-টু-ডেট স্ট্যাটাস স্বয়ংক্রিয় ডিটেকশন\n' +
                 '- 📍 **৮ বিভাগ, ৬৪ জেলা, ৪৯৫+ উপজেলা ও জিপিএস সাপোর্ট**\n\n' +
-                '---\n### 📦 বিল্ড তথ্য:\n- 🚀 **বিল্ড:** Build #' + runNum + '\n- 📦 **কম্যিট:** ' + commitSha + '\n- 📱 **অ্যাপ্লিকেশন আইডি:** `com.jahidgittu.jhorialert`';
+                '---\n### 📦 বিল্ড তথ্য:\n- 🚀 **বিল্ড:** Build #' + runNum + '\n- 📦 **কম্যিট:** ' + commitSha + '\n- 📱 **অ্যাপ্লিকেশন আইডি:** com.jahidgittu.jhorialert';
 
               if (!release) {
                 console.log('Creating new release in ' + repo + '...');
