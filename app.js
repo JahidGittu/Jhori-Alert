@@ -1560,20 +1560,27 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const tempPhrase = minTemp === maxTemp ? `তাপমাত্রা থাকবে প্রায় ${toBanglaNumber(maxTemp)} ডিগ্রি সেলসিয়াস` : `তাপমাত্রা ${toBanglaNumber(minTemp)} থেকে ${toBanglaNumber(maxTemp)} ডিগ্রি সেলসিয়াসের মধ্যে থাকবে`;
         const feelsStr = (maxFeels > maxTemp + 2) ? ` (অনুভূত ${toBanglaNumber(maxFeels)}°C)` : '';
 
-        // Detect specific peak rain timing inside this segment
-        const rainHourIndices = [];
+        // Sharp, intelligent peak rain window detection
+        const coreRainIndices = [];
         for (let j = 0; j < seg.hours.length; j++) {
-            if (seg.precips[j] >= 0.2 || seg.probs[j] >= 45 || seg.codes[j] === 51 || seg.codes[j] === 53 || seg.codes[j] === 80 || seg.codes[j] >= 95) {
-                rainHourIndices.push(j);
+            if (seg.precips[j] >= 0.4 || seg.probs[j] >= 55 || seg.codes[j] >= 53) {
+                coreRainIndices.push(j);
             }
         }
 
+        // Fallback to light rain indices if no core rain
+        const activeIndices = coreRainIndices.length > 0 ? coreRainIndices : seg.hours.map((_, idx) => idx).filter(j => seg.precips[j] >= 0.2 || seg.probs[j] >= 35 || seg.codes[j] === 51 || seg.codes[j] === 80);
+
         let timingPhrase = '';
-        if (rainHourIndices.length > 0) {
-            const firstIdx = rainHourIndices[0];
-            const lastIdx = rainHourIndices[rainHourIndices.length - 1];
-            if (rainHourIndices.length === seg.hours.length && seg.hours.length > 3) {
-                timingPhrase = 'পুরো সময় জুড়েই';
+        if (activeIndices.length > 0) {
+            const firstIdx = activeIndices[0];
+            const lastIdx = activeIndices[activeIndices.length - 1];
+            const spanHours = (lastIdx - firstIdx) + 1;
+
+            if (spanHours >= 7 && isNightSegment) {
+                timingPhrase = 'রাতভর মাঝে মাঝে';
+            } else if (spanHours >= 5) {
+                timingPhrase = 'সারাবেলা মাঝে মাঝে';
             } else if (firstIdx === lastIdx) {
                 timingPhrase = `বিশেষ করে ${formatHourBangla(seg.hours[firstIdx])}-র দিকে`;
             } else {
