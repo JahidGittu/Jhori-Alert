@@ -1638,19 +1638,20 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             const lastH = seg.hours[activeRainIndices[activeRainIndices.length - 1]];
             const intensity = maxPrecip >= 1.0 ? 'মাঝারি ধরনের বৃষ্টি' : (maxPrecip >= 0.4 ? 'হালকা থেকে মাঝারি বৃষ্টি' : 'ছিটেফোঁটা বৃষ্টি');
 
+            const rangeStr = firstH === lastH ? `${formatHourBangla(firstH)}-র দিকে` : `${formatHourBangla(firstH)} থেকে ${formatHourBangla(lastH)}-র মধ্যে`;
+
             if (activeRainIndices[0] >= 2) {
-                // Starts dry, rains later (e.g. overnight rain starting late)
-                rainDesc = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, **${formatHourBangla(firstH)} থেকে ${formatHourBangla(lastH)}-র মধ্যে ${intensity}র** সম্ভাবনা বেশি।`;
-                spokenRain = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, ${formatHourBangla(firstH)} থেকে ${formatHourBangla(lastH)}-র মধ্যে ${intensity}র সম্ভাবনা বেশি রয়েছে`;
+                // Starts dry, rains later
+                rainDesc = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, **${rangeStr} ${intensity}র** সম্ভাবনা বেশি।`;
+                spokenRain = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, ${rangeStr} ${intensity}র সম্ভাবনা বেশি রয়েছে`;
             } else if (activeRainIndices[activeRainIndices.length - 1] <= seg.hours.length - 3) {
-                // Rains early, clears up later (e.g. morning rain tapering off)
-                rainDesc = `**${formatHourBangla(firstH)} থেকে ${formatHourBangla(lastH)}-র মধ্যে ${intensity}** হতে পারে, পরবর্তীতে বৃষ্টি কমে আকাশ মেঘলা থাকবে।`;
-                spokenRain = `${formatHourBangla(firstH)} থেকে ${formatHourBangla(lastH)}-র মধ্যে ${intensity} হতে পারে এবং পরবর্তীতে বৃষ্টি কমে আসবে`;
+                // Rains early, clears up later
+                rainDesc = `**${rangeStr} ${intensity}** হতে পারে, পরবর্তীতে বৃষ্টি কমে আকাশ মেঘলা থাকবে।`;
+                spokenRain = `${rangeStr} ${intensity} হতে পারে এবং পরবর্তীতে বৃষ্টি কমে আসবে`;
             } else {
                 // Focused peak window
-                const peakStr = firstH === lastH ? `${formatHourBangla(firstH)}-র দিকে` : `${formatHourBangla(firstH)} থেকে ${formatHourBangla(lastH)}-র মধ্যে`;
-                rainDesc = `বিশেষ করে **${peakStr} ${intensity}** হতে পারে।`;
-                spokenRain = `বিশেষ করে ${peakStr} ${intensity} হতে পারে`;
+                rainDesc = `বিশেষ করে **${rangeStr} ${intensity}** হতে পারে।`;
+                spokenRain = `বিশেষ করে ${rangeStr} ${intensity} হতে পারে`;
             }
         } else {
             // Widespread throughout slot
