@@ -1613,10 +1613,11 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const tempPhrase = minTemp === maxTemp ? `তাপমাত্রা থাকবে প্রায় ${toBanglaNumber(maxTemp)} ডিগ্রি সেলসিয়াস` : `তাপমাত্রা ${toBanglaNumber(minTemp)} থেকে ${toBanglaNumber(maxTemp)} ডিগ্রি সেলসিয়াসের মধ্যে থাকবে`;
         const feelsStr = (maxFeels > maxTemp + 2) ? ` (অনুভূত ${toBanglaNumber(maxFeels)}°C)` : '';
 
-        // Identify core rain hours within this specific slot
+        // Identify core rain hours by real precipitation intensity threshold
+        const peakThreshold = Math.max(0.38, maxPrecip * 0.65);
         const activeRainIndices = [];
         for (let j = 0; j < seg.hours.length; j++) {
-            if (seg.precips[j] >= 0.35 || seg.probs[j] >= 55 || seg.codes[j] >= 53) {
+            if (seg.precips[j] >= peakThreshold || seg.codes[j] >= 95) {
                 activeRainIndices.push(j);
             }
         }
