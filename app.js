@@ -1587,6 +1587,7 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
     const hasAnyRain24h = rainSegments.length > 0;
 
     segments.forEach((seg, idx) => {
+        const isNightSegment = seg.startHour >= 18 || seg.startHour < 6;
         const minTemp = Math.round(Math.min(...seg.temps));
         const maxTemp = Math.round(Math.max(...seg.temps));
         const maxFeels = Math.round(Math.max(...seg.feels));
@@ -1662,7 +1663,6 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             spokenRain = 'বৃষ্টির কোনো সম্ভাবনা নেই, আবহাওয়া মূলত শুষ্ক থাকবে';
         }
 
-        const isNightSegment = seg.startHour >= 18 || seg.startHour < 6;
         let cardIcon = isNightSegment ? '🌙' : (avgCloud < 35 ? '☀️' : (avgCloud < 70 ? '⛅' : '☁️'));
         if (hasThunder && maxPrecip >= 1.0) cardIcon = '⛈️';
         else if (maxPrecip >= 1.0) cardIcon = '🌧️';
