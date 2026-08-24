@@ -1827,11 +1827,10 @@ function checkForRainAlert(data) {
         banner.className = 'alert-banner alert-' + level;
         banner.classList.remove('hidden');
         const timeSinceLastAlert = Date.now() - appState.lastAlertSpoken;
-        if (message && appState.audioEnabled && (level === 'high' || level === 'medium') && timeSinceLastAlert > 30 * 60 * 1000) {
-            appState.lastAlertSpoken = Date.now();
-            appState.currentAlertMessage = message;
-            setTimeout(() => speakBangla(message), 1500);
-        } else if (message) {
+        if (message) {
+        appState.currentAlertMessage = message;
+        // Do not auto-play audio unprompted to respect browser autoplay policy; user can click the audio button
+    
             appState.currentAlertMessage = message;
         }
     } else {
@@ -1934,17 +1933,21 @@ function cleanTextForTTS(text) {
         .trim();
 }
 
+// ============ Safe Audio System (No Infinite Loops) ============
+let audioFallbackAttempted = false;
+
 function speakBangla(text) {
     if (!appState.audioEnabled || !text) return;
     stopSpeaking();
+    audioFallbackAttempted = false;
 
     const cleanText = sanitizeTextForTTS(text);
-    console.log('TTS: Initiating natural speech playback for:', cleanText.substring(0, 50) + '...');
+    console.log('TTS: Initiating playback for:', cleanText.substring(0, 40) + '...');
 
     const chunks = splitTextForTTS(cleanText, 160);
     appState.audioQueue = chunks;
 
-    // Check if browser has a real native Bengali voice installed
+    // Check if browser has a native Bengali voice
     let hasNativeBengaliVoice = false;
     if ('speechSynthesis' in window) {
         if (cachedVoices.length === 0) cachedVoices = window.speechSynthesis.getVoices();
@@ -1955,19 +1958,15 @@ function speakBangla(text) {
     }
 
     if (hasNativeBengaliVoice) {
-        console.log('TTS: Using native browser speech engine');
         browserSpeak(cleanText);
     } else {
-        console.log('TTS: Using direct audio stream on DOM player');
         playAudioStreamChunk(0);
     }
 }
 
-// Split text strictly on full sentence boundaries to avoid unnatural pauses mid-sentence
+// Split text strictly on sentence boundaries
 function splitTextForTTS(text, maxLen = 160) {
     if (!text) return [];
-    
-    // Split by sentence boundaries (। or . or ! or ? or newline)
     const rawSentences = text.split(/[।!?\n.]+/).map(s => s.trim()).filter(s => s.length > 0);
     const chunks = [];
     let current = '';
@@ -1983,7 +1982,6 @@ function splitTextForTTS(text, maxLen = 160) {
             if (cleanedSentence.length <= maxLen) {
                 current = cleanedSentence;
             } else {
-                // If an individual sentence is longer than maxLen, split by commas
                 const subparts = cleanedSentence.split(/[,،]+/).map(p => p.trim()).filter(p => p.length > 0);
                 let subCurrent = '';
                 for (const sub of subparts) {
@@ -2004,10 +2002,8 @@ function splitTextForTTS(text, maxLen = 160) {
 }
 
 function playAudioStreamChunk(index) {
-    if (index >= appState.audioQueue.length) {
-        appState.isSpeaking = false;
-        updateSpeakingUI(false);
-        appState.audioQueue = [];
+    if (index >= appState.audioQueue.length || !appState.isSpeaking) {
+        stopSpeaking();
         return;
     }
 
@@ -2044,8 +2040,9 @@ function playAudioStreamChunk(index) {
 
     player.onended = advance;
     player.onerror = (e) => {
-        console.warn('Audio stream chunk error, falling back to browser speech:', e);
-        if (index === 0 && 'speechSynthesis' in window) {
+        console.warn('Audio stream error at chunk', index);
+        if (index === 0 && !audioFallbackAttempted && 'speechSynthesis' in window) {
+            audioFallbackAttempted = true;
             browserSpeak(appState.audioQueue.join(' '));
         } else {
             advance();
@@ -2055,17 +2052,21 @@ function playAudioStreamChunk(index) {
     const playPromise = player.play();
     if (playPromise !== undefined) {
         playPromise.catch(err => {
-            console.warn('Audio player play() caught:', err);
-            if ('speechSynthesis' in window) {
-                browserSpeak(appState.audioQueue.slice(index).join(' '));
-            }
+            console.warn('Audio play() blocked (e.g. autoplay policy):', err.message || err);
+            // DO NOT fallback recursively on autoplay block - just stop cleanly
+            stopSpeaking();
         });
     }
 }
 
 function browserSpeak(text) {
     if (!('speechSynthesis' in window)) {
-        playAudioStreamChunk(0);
+        if (!audioFallbackAttempted) {
+            audioFallbackAttempted = true;
+            playAudioStreamChunk(0);
+        } else {
+            stopSpeaking();
+        }
         return;
     }
 
@@ -2082,9 +2083,7 @@ function browserSpeak(text) {
 
 function browserSpeakChunk(chunks, index) {
     if (index >= chunks.length || !appState.isSpeaking) {
-        appState.isSpeaking = false;
-        updateSpeakingUI(false);
-        window.activeUtterance = null;
+        stopSpeaking();
         return;
     }
 
@@ -2126,7 +2125,13 @@ function browserSpeakChunk(chunks, index) {
 
     utterance.onerror = (e) => {
         console.warn('SpeechSynthesis error:', e.error);
-        if (index === 0) {
+        if (e.error === 'not-allowed' || e.error === 'canceled' || e.error === 'interrupted') {
+            // Autoplay blocked or canceled — stop cleanly without infinite fallback
+            stopSpeaking();
+            return;
+        }
+        if (index === 0 && !audioFallbackAttempted) {
+            audioFallbackAttempted = true;
             playAudioStreamChunk(0);
         } else {
             browserSpeakChunk(chunks, index + 1);
@@ -2136,8 +2141,8 @@ function browserSpeakChunk(chunks, index) {
     try {
         window.speechSynthesis.speak(utterance);
     } catch (err) {
-        console.warn('speechSynthesis.speak error:', err);
-        playAudioStreamChunk(0);
+        console.warn('speechSynthesis.speak exception:', err);
+        stopSpeaking();
     }
 }
 
