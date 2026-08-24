@@ -1532,6 +1532,30 @@ function generateForecastSummary(hourlyData) {
 }
 
 // Generate intelligent 24-hour summary & audio (Today Night, Tomorrow Morning, Afternoon, Tomorrow Night)
+
+function formatHourBanglaPossessive(hour) {
+    const base = formatHourBangla(hour);
+    if (base.endsWith('টা')) {
+        return base + 'র';
+    }
+    return base + 'ের';
+}
+
+function sanitizeTextForTTS(text) {
+    if (!text) return '';
+    return text
+        .replace(/([০-৯\d]+)টা\s*[-–—]?\s*র\s+দিকে/g, '$1টার দিকে')
+        .replace(/([০-৯\d]+)টা\s*[-–—]?\s*র\s+মধ্যে/g, '$1টার মধ্যে')
+        .replace(/([০-৯\d]+)টা\s*[-–—]?\s*র\b/g, '$1টার')
+        .replace(/মি\.মি\./g, 'মিলিমিটার')
+        .replace(/কি\.মি\./g, 'কিলোমিটার')
+        .replace(/°C/g, ' ডিগ্রি সেলসিয়াস')
+        .replace(/°/g, ' ডিগ্রি')
+        .replace(/[*#_~`]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
 function generateIntelligent24HourForecast(hourly, startIdx) {
     const locationName = getLocationDisplayName();
     const now = new Date();
@@ -1662,14 +1686,14 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             spokenRain = 'বৃষ্টির সম্ভাবনা নেই, আবহাওয়া মূলত শুষ্ক থাকবে';
         } else if (hasThunder && maxPrecip >= 1.0) {
             const peakH = seg.hours[seg.precips.indexOf(maxPrecip)];
-            rainDesc = `বজ্রসহ বৃষ্টির আশঙ্কা আছে (বিশেষ করে ${formatHourBangla(peakH)}-র দিকে, আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)।`;
-            spokenRain = `বজ্রসহ বৃষ্টির আশঙ্কা রয়েছে, বিশেষ করে ${formatHourBangla(peakH)}-র দিকে`;
+            rainDesc = `বজ্রসহ বৃষ্টির আশঙ্কা আছে (বিশেষ করে ${formatHourBanglaPossessive(peakH)} দিকে, আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)।`;
+            spokenRain = `বজ্রসহ বৃষ্টির আশঙ্কা রয়েছে, বিশেষ করে ${formatHourBanglaPossessive(peakH)} দিকে`;
         } else if (activeRainIndices.length > 0 && activeRainIndices.length < seg.hours.length) {
             const firstH = seg.hours[activeRainIndices[0]];
             const lastH = seg.hours[activeRainIndices[activeRainIndices.length - 1]];
             const intensity = maxPrecip >= 1.0 ? 'মাঝারি ধরনের বৃষ্টি' : (maxPrecip >= 0.4 ? 'হালকা থেকে মাঝারি বৃষ্টি' : 'ছিটেফোঁটা বৃষ্টি');
 
-            const rangeStr = firstH === lastH ? `${formatHourBangla(firstH)}-র দিকে` : `${formatHourBangla(firstH)} থেকে ${formatHourBangla(lastH)}-র মধ্যে`;
+            const rangeStr = firstH === lastH ? `${formatHourBanglaPossessive(firstH)} দিকে` : `${formatHourBangla(firstH)} থেকে ${formatHourBanglaPossessive(lastH)} মধ্যে`;
 
             if (activeRainIndices[0] >= 2) {
                 // Starts dry, rains later
@@ -1914,9 +1938,10 @@ function speakBangla(text) {
     if (!appState.audioEnabled || !text) return;
     stopSpeaking();
 
-    console.log('TTS: Initiating natural speech playback for:', text.substring(0, 50) + '...');
+    const cleanText = sanitizeTextForTTS(text);
+    console.log('TTS: Initiating natural speech playback for:', cleanText.substring(0, 50) + '...');
 
-    const chunks = splitTextForTTS(text, 160);
+    const chunks = splitTextForTTS(cleanText, 160);
     appState.audioQueue = chunks;
 
     // Check if browser has a real native Bengali voice installed
@@ -1931,7 +1956,7 @@ function speakBangla(text) {
 
     if (hasNativeBengaliVoice) {
         console.log('TTS: Using native browser speech engine');
-        browserSpeak(text);
+        browserSpeak(cleanText);
     } else {
         console.log('TTS: Using direct audio stream on DOM player');
         playAudioStreamChunk(0);
