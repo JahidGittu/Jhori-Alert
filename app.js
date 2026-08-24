@@ -1933,35 +1933,30 @@ function cleanTextForTTS(text) {
         .trim();
 }
 
-// ============ Safe Audio System (No Infinite Loops) ============
+// ============ Robust Audio Playback System ============
 let audioFallbackAttempted = false;
 
 function speakBangla(text) {
     if (!appState.audioEnabled || !text) return;
-    stopSpeaking();
-    audioFallbackAttempted = false;
+    
+    // If already speaking the same text or button clicked again, stop
+    if (appState.isSpeaking) {
+        stopSpeaking();
+    }
 
+    audioFallbackAttempted = false;
     const cleanText = sanitizeTextForTTS(text);
     console.log('TTS: Initiating playback for:', cleanText.substring(0, 40) + '...');
 
     const chunks = splitTextForTTS(cleanText, 160);
+    if (!chunks || chunks.length === 0) return;
+
     appState.audioQueue = chunks;
+    appState.isSpeaking = true;
+    updateSpeakingUI(true);
 
-    // Check if browser has a native Bengali voice
-    let hasNativeBengaliVoice = false;
-    if ('speechSynthesis' in window) {
-        if (cachedVoices.length === 0) cachedVoices = window.speechSynthesis.getVoices();
-        hasNativeBengaliVoice = cachedVoices.some(v =>
-            v.lang === 'bn-BD' || v.lang === 'bn-IN' || v.lang.startsWith('bn') ||
-            (v.name && (v.name.toLowerCase().includes('bengali') || v.name.toLowerCase().includes('bangla')))
-        );
-    }
-
-    if (hasNativeBengaliVoice) {
-        browserSpeak(cleanText);
-    } else {
-        playAudioStreamChunk(0);
-    }
+    // Prefer high-quality Google TTS audio stream, with native browser speech as fallback
+    playAudioStreamChunk(0);
 }
 
 // Split text strictly on sentence boundaries
@@ -2002,13 +1997,10 @@ function splitTextForTTS(text, maxLen = 160) {
 }
 
 function playAudioStreamChunk(index) {
-    if (index >= appState.audioQueue.length || !appState.isSpeaking) {
+    if (!appState.isSpeaking || index >= appState.audioQueue.length) {
         stopSpeaking();
         return;
     }
-
-    appState.isSpeaking = true;
-    updateSpeakingUI(true);
 
     const chunk = appState.audioQueue[index].trim();
     if (!chunk) {
@@ -2040,10 +2032,10 @@ function playAudioStreamChunk(index) {
 
     player.onended = advance;
     player.onerror = (e) => {
-        console.warn('Audio stream error at chunk', index);
-        if (index === 0 && !audioFallbackAttempted && 'speechSynthesis' in window) {
+        console.warn('Audio stream error at chunk', index, 'falling back to speech synthesis');
+        if (!audioFallbackAttempted && 'speechSynthesis' in window) {
             audioFallbackAttempted = true;
-            browserSpeak(appState.audioQueue.join(' '));
+            browserSpeak(appState.audioQueue.slice(index).join(' '));
         } else {
             advance();
         }
@@ -2052,21 +2044,20 @@ function playAudioStreamChunk(index) {
     const playPromise = player.play();
     if (playPromise !== undefined) {
         playPromise.catch(err => {
-            console.warn('Audio play() blocked (e.g. autoplay policy):', err.message || err);
-            // DO NOT fallback recursively on autoplay block - just stop cleanly
-            stopSpeaking();
+            console.warn('Audio play() notice:', err.message || err);
+            if (!audioFallbackAttempted && 'speechSynthesis' in window) {
+                audioFallbackAttempted = true;
+                browserSpeak(appState.audioQueue.slice(index).join(' '));
+            } else {
+                stopSpeaking();
+            }
         });
     }
 }
 
 function browserSpeak(text) {
     if (!('speechSynthesis' in window)) {
-        if (!audioFallbackAttempted) {
-            audioFallbackAttempted = true;
-            playAudioStreamChunk(0);
-        } else {
-            stopSpeaking();
-        }
+        stopSpeaking();
         return;
     }
 
@@ -2074,15 +2065,15 @@ function browserSpeak(text) {
         window.speechSynthesis.resume();
     }
 
-    updateSpeakingUI(true);
     appState.isSpeaking = true;
+    updateSpeakingUI(true);
 
     const chunks = splitTextForTTS(text, 160);
     browserSpeakChunk(chunks, 0);
 }
 
 function browserSpeakChunk(chunks, index) {
-    if (index >= chunks.length || !appState.isSpeaking) {
+    if (!appState.isSpeaking || index >= chunks.length) {
         stopSpeaking();
         return;
     }
@@ -2101,7 +2092,7 @@ function browserSpeakChunk(chunks, index) {
     const bnVoice = cachedVoices.find(v => v.lang === 'bn-BD') ||
         cachedVoices.find(v => v.lang === 'bn-IN') ||
         cachedVoices.find(v => v.lang.startsWith('bn')) ||
-        cachedVoices.find(v => v.name.toLowerCase().includes('bengali') || v.name.toLowerCase().includes('bangla'));
+        cachedVoices.find(v => v.name && (v.name.toLowerCase().includes('bengali') || v.name.toLowerCase().includes('bangla')));
 
     if (bnVoice) {
         utterance.voice = bnVoice;
@@ -2126,16 +2117,10 @@ function browserSpeakChunk(chunks, index) {
     utterance.onerror = (e) => {
         console.warn('SpeechSynthesis error:', e.error);
         if (e.error === 'not-allowed' || e.error === 'canceled' || e.error === 'interrupted') {
-            // Autoplay blocked or canceled — stop cleanly without infinite fallback
             stopSpeaking();
             return;
         }
-        if (index === 0 && !audioFallbackAttempted) {
-            audioFallbackAttempted = true;
-            playAudioStreamChunk(0);
-        } else {
-            browserSpeakChunk(chunks, index + 1);
-        }
+        browserSpeakChunk(chunks, index + 1);
     };
 
     try {
