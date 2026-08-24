@@ -1166,20 +1166,19 @@ function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
     let precip = current.precipitation || 0;
     const hum = current.relative_humidity_2m || 70;
 
-    // Intelligent live blend: if 15-min current sensor is between drizzle cycles (0 precip) 
-    // but current hour's active satellite/radar forecast confirms high probability drizzle
+    let hProb = 0, hPrecip = 0, hCode = 0;
     if (currentHourly) {
-        const hProb = currentHourly.precipitation_probability || 0;
-        const hPrecip = currentHourly.precipitation || 0;
-        const hCode = currentHourly.weathercode || 0;
+        hProb = currentHourly.precipitation_probability || 0;
+        hPrecip = currentHourly.precipitation || 0;
+        hCode = currentHourly.weathercode || 0;
 
-        if (precip < 0.2 && hProb >= 65 && (hPrecip >= 0.2 || hCode >= 51) && hum >= 80) {
+        if (hProb >= 65 && (hPrecip >= 0.2 || hCode >= 51)) {
             precip = Math.max(precip, hPrecip);
-            if (code < 51) code = (hCode >= 51) ? hCode : 51;
+            if (code < hCode) code = hCode;
         }
     }
 
-    // 1. Severe Thunderstorms & Hail
+    // 1. Severe Thunderstorms & Heavy Showers
     if (code >= 95) {
         return {
             desc: (cloud < 60 && !isNight) ? "রোদ ও বজ্রবৃষ্টি" : (isNight ? "বজ্রসহ বৃষ্টিপাত" : "বজ্রসহ তীব্র বৃষ্টি"),
@@ -1187,16 +1186,16 @@ function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
         };
     }
 
-    // 2. Heavy Rain (Measurable heavy rain >= 3.0mm or codes 65, 67, 75)
-    if (code === 65 || code === 67 || code === 75 || precip >= 3.0) {
+    // 2. Heavy Rain (precip >= 2.0mm or codes 65, 67, 75)
+    if (code === 65 || code === 67 || code === 75 || precip >= 2.0) {
         return {
             desc: "ভারী বৃষ্টিপাত",
             icon: '<i class="fa-solid fa-cloud-showers-heavy" style="color: #3b82f6;"></i>'
         };
     }
 
-    // 3. Moderate Rain & Showers (Measurable rain >= 0.8mm or codes 61, 63, 81, 82)
-    if ((code === 61 || code === 63 || code === 81 || code === 82) && precip >= 0.8) {
+    // 3. Moderate Rain & Active Showers (precip >= 0.4mm, codes 61/63/81/82, or active 80%+ probability rain)
+    if (code === 61 || code === 63 || code === 81 || code === 82 || precip >= 0.4 || (hProb >= 80 && precip >= 0.25)) {
         return {
             desc: (cloud < 60 && !isNight) ? "রোদ ও মাঝারি বৃষ্টি" : "মাঝারি বৃষ্টি",
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>'
@@ -1204,9 +1203,9 @@ function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
     }
 
     // 4. Light Rain / Drizzle / Intermittent Spitting Rain
-    if (precip >= 0.2 || (code >= 51 && code <= 80 && precip >= 0.15)) {
+    if (precip >= 0.15 || (code >= 51 && code <= 80) || (hProb >= 65 && precip >= 0.1)) {
         return {
-            desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : (isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "গুঁড়ি গুঁড়ি বৃষ্টি / ছিটেফোঁটা"),
+            desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : (isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "হালকা গুঁড়ি গুঁড়ি বৃষ্টি"),
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
         };
     }
@@ -1243,7 +1242,7 @@ function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
         };
     }
 
-    // 9. Clear / Sunny (cloud < 15%)
+    // 9. Clear / Sunny
     return {
         desc: isNight ? "পরিষ্কার রাত" : "পরিষ্কার ও রৌদ্রোজ্জ্বল",
         icon: isNight ? '<i class="fa-solid fa-moon" style="color: #f3f4f6;"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>'
@@ -1303,16 +1302,16 @@ function getEffectiveWeatherInfo(code, prob, precip, isNight, cloud, humidity) {
     if (code >= 95) {
         return { desc: "বজ্রসহ বৃষ্টি", icon: '<i class="fa-solid fa-cloud-bolt" style="color: #f59e0b;"></i>' };
     }
-    // 2. Heavy Rain (precip >= 3.0mm)
-    if (code === 65 || code === 67 || precip >= 3.0) {
+    // 2. Heavy Rain
+    if (code === 65 || code === 67 || precip >= 2.0) {
         return { desc: "ভারী বৃষ্টি", icon: '<i class="fa-solid fa-cloud-showers-heavy" style="color: #3b82f6;"></i>' };
     }
-    // 3. Moderate Rain (precip >= 0.8mm)
-    if ((code === 61 || code === 63 || code === 81 || code === 82 || precip >= 0.8) && prob >= 40) {
+    // 3. Moderate Rain (precip >= 0.4mm, codes 61/63/81/82, or active 75%+ probability)
+    if ((code === 61 || code === 63 || code === 81 || code === 82 || precip >= 0.4 || (prob >= 75 && precip >= 0.25))) {
         return { desc: "মাঝারি বৃষ্টি", icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>' };
     }
-    // 4. Light Drizzle (Measurable precip >= 0.3mm AND prob >= 40%)
-    if ((code === 51 || code === 53 || code === 55 || code === 80 || precip >= 0.3) && precip >= 0.3 && prob >= 40) {
+    // 4. Light Drizzle / Rain
+    if (code === 51 || code === 53 || code === 55 || code === 80 || precip >= 0.15 || prob >= 60) {
         return { desc: isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "হালকা বৃষ্টি", icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>' };
     }
     // 5. Fog
@@ -1377,7 +1376,7 @@ function updateHourlyForecast(hourly) {
             <div class="hour-time">${timeLabel}</div>
             <div class="hour-icon">${info.icon}</div>
             <div class="hour-temp">${toBanglaNumber(temp)}°</div>
-            <div class="hour-rain ${prob >= 60 && precip >= 1.0 ? 'high' : ''}">${toBanglaNumber(getEffectiveRainRisk(prob, precip))}%</div>
+            <div class="hour-rain ${prob >= 60 ? 'high' : ''}">${toBanglaNumber(Math.round(prob))}%</div>
         `;
         container.appendChild(div);
     }
