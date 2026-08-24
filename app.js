@@ -1199,18 +1199,18 @@ function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
         };
     }
 
-    // 3. Moderate Rain & Steady Showers (61, 63, 81 or precip >= 0.4mm or high-probability active rain)
-    if (code === 61 || code === 63 || code === 81 || precip >= 0.4 || (hProb >= 80 && precip >= 0.25)) {
+    // 3. Moderate Rain & Passing Showers (61, 63, 81 or precip >= 0.35mm or active 80%+ rain)
+    if (code === 61 || code === 63 || code === 81 || precip >= 0.35 || (hProb >= 80 && precip >= 0.2)) {
         return {
-            desc: (cloud < 60 && !isNight) ? "রোদ ও মাঝারি বৃষ্টি" : "মাঝারি বৃষ্টি",
+            desc: (cloud < 60 && !isNight) ? "রোদ ও মাঝারি বৃষ্টি" : (isNight ? "মাঝারি বৃষ্টিপাত" : "মাঝারি বৃষ্টি / থেমে থেমে বৃষ্টি"),
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>'
         };
     }
 
-    // 4. Light Rain / Drizzle / Intermittent Showers (51, 53, 55, 80 or precip >= 0.15mm)
-    if (code === 51 || code === 53 || code === 55 || code === 80 || precip >= 0.15 || (hProb >= 65 && precip >= 0.1)) {
+    // 4. Light Drizzle & Intermittent Spitting Rain (51, 53, 55, 80 or precip >= 0.1mm)
+    if (code === 51 || code === 53 || code === 55 || code === 80 || precip >= 0.1 || (hProb >= 65 && precip >= 0.05)) {
         return {
-            desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : (isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "হালকা গুঁড়ি গুঁড়ি বৃষ্টি"),
+            desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : (isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "গুঁড়ি গুঁড়ি ও ঝিরিঝিরি বৃষ্টি"),
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
         };
     }
@@ -1466,7 +1466,7 @@ function updateRainForecastTimeline(data) {
     let currentWindow = null;
 
     for (let i = startIdx; i < Math.min(startIdx + 24, hourly.time.length); i++) {
-        const prob = hourly.precipitation_probability[i];
+        const prob = Math.round(hourly.precipitation_probability[i] || 0);
         const precip = hourly.precipitation[i] || 0;
         const t = new Date(hourly.time[i]);
         const h = t.getHours();
@@ -1478,18 +1478,17 @@ function updateRainForecastTimeline(data) {
 
         let level = 'low';
         let className = 'rain-low';
-        if (prob >= 60 && precip >= 1.0) { level = 'high'; className = 'rain-active'; }
-        else if (prob >= 50 && precip >= 0.5) { level = 'medium'; className = 'rain-possible'; }
+        if (prob >= 70 || precip >= 1.0) { level = 'high'; className = 'rain-active'; }
+        else if (prob >= 40 || precip >= 0.4) { level = 'medium'; className = 'rain-possible'; }
 
         const item = document.createElement('div');
         item.className = 'timeline-item ' + className;
 
         const timeLabel = i === startIdx ? 'এখন' : formatHourBangla(h);
-        const effectiveProb = getEffectiveRainRisk(prob, precip);
-        const barWidth = Math.max(effectiveProb, 3);
+        const barWidth = Math.max(prob, 5);
 
         let precipDisplay = '-';
-        if (precip >= 0.5) {
+        if (precip >= 0.3) {
             precipDisplay = toBanglaNumber(precip.toFixed(1)) + ' মি.মি.';
         }
 
@@ -1499,7 +1498,7 @@ function updateRainForecastTimeline(data) {
             <div class="timeline-bar-container">
                 <div class="timeline-bar ${level}" style="width: ${barWidth}%"></div>
             </div>
-            <div class="timeline-prob ${level}">${toBanglaNumber(getEffectiveRainRisk(prob, precip))}%</div>
+            <div class="timeline-prob ${level}">${toBanglaNumber(prob)}%</div>
             <div class="timeline-rain-amount">${precipDisplay}</div>
         `;
         container.appendChild(item);
