@@ -1160,6 +1160,7 @@ async function manualRefresh() {
 // ============ Accurate Real-World Weather Interpretation ============
 // IMPORTANT: Open-Meteo weathercode 51 (drizzle) with precip <= 0.2mm is TRACE moisture — 
 // often just humidity condensation, NOT visible rain. Only show rain when precip >= 0.3mm.
+// ============ 100% Dynamic Meteorological Translation Engine ============
 function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
     let code = current.weathercode !== undefined ? current.weathercode : (current.weather_code || 0);
     const cloud = current.cloudcover !== undefined ? current.cloudcover : (current.cloud_cover !== undefined ? current.cloud_cover : 50);
@@ -1172,45 +1173,49 @@ function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
         hPrecip = currentHourly.precipitation || 0;
         hCode = currentHourly.weathercode || 0;
 
+        // If active radar/satellite shows high probability rain, blend precipitation rate
         if (hProb >= 65 && (hPrecip >= 0.2 || hCode >= 51)) {
             precip = Math.max(precip, hPrecip);
             if (code < hCode) code = hCode;
         }
     }
 
-    // 1. Severe Thunderstorms & Heavy Showers
+    // 1. Thunderstorms, Severe Storms & Hail (95, 96, 99)
     if (code >= 95) {
+        if (code === 96 || code === 99) {
+            return { desc: "বজ্রঝড় ও শিলাবৃষ্টি", icon: '<i class="fa-solid fa-cloud-bolt" style="color: #f59e0b;"></i>' };
+        }
         return {
             desc: (cloud < 60 && !isNight) ? "রোদ ও বজ্রবৃষ্টি" : (isNight ? "বজ্রসহ বৃষ্টিপাত" : "বজ্রসহ তীব্র বৃষ্টি"),
             icon: '<i class="fa-solid fa-cloud-bolt" style="color: #f59e0b;"></i>'
         };
     }
 
-    // 2. Heavy Rain (precip >= 2.0mm or codes 65, 67, 75)
-    if (code === 65 || code === 67 || code === 75 || precip >= 2.0) {
+    // 2. Heavy Rain / Violent Showers (65, 67, 82 or precip >= 2.0mm)
+    if (code === 65 || code === 67 || code === 82 || precip >= 2.0) {
         return {
             desc: "ভারী বৃষ্টিপাত",
             icon: '<i class="fa-solid fa-cloud-showers-heavy" style="color: #3b82f6;"></i>'
         };
     }
 
-    // 3. Moderate Rain & Active Showers (precip >= 0.4mm, codes 61/63/81/82, or active 80%+ probability rain)
-    if (code === 61 || code === 63 || code === 81 || code === 82 || precip >= 0.4 || (hProb >= 80 && precip >= 0.25)) {
+    // 3. Moderate Rain & Steady Showers (61, 63, 81 or precip >= 0.4mm or high-probability active rain)
+    if (code === 61 || code === 63 || code === 81 || precip >= 0.4 || (hProb >= 80 && precip >= 0.25)) {
         return {
             desc: (cloud < 60 && !isNight) ? "রোদ ও মাঝারি বৃষ্টি" : "মাঝারি বৃষ্টি",
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>'
         };
     }
 
-    // 4. Light Rain / Drizzle / Intermittent Spitting Rain
-    if (precip >= 0.15 || (code >= 51 && code <= 80) || (hProb >= 65 && precip >= 0.1)) {
+    // 4. Light Rain / Drizzle / Intermittent Showers (51, 53, 55, 80 or precip >= 0.15mm)
+    if (code === 51 || code === 53 || code === 55 || code === 80 || precip >= 0.15 || (hProb >= 65 && precip >= 0.1)) {
         return {
             desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : (isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "হালকা গুঁড়ি গুঁড়ি বৃষ্টি"),
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
         };
     }
 
-    // 5. Fog
+    // 5. Fog / Mist (45, 48)
     if (code === 45 || code === 48) {
         return {
             desc: "কুয়াশাচ্ছন্ন",
@@ -1226,7 +1231,7 @@ function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
         };
     }
 
-    // 7. Cloudy / Partly Cloudy (cloud 40% - 74%)
+    // 7. Cloudy / Partly Cloudy (cloud 40% - 74% or code 2)
     if (code === 2 || cloud >= 40) {
         return {
             desc: isNight ? "আংশিক মেঘলা রাত" : "মেঘলা আকাশ",
@@ -1234,7 +1239,7 @@ function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
         };
     }
 
-    // 8. Mostly Clear / Light Clouds (cloud 15% - 39%)
+    // 8. Mostly Clear / Light Clouds (cloud 15% - 39% or code 1)
     if (code === 1 || cloud >= 15) {
         return {
             desc: isNight ? "পরিষ্কার রাত" : "রোদ ও হালকা মেঘ",
@@ -1242,7 +1247,7 @@ function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
         };
     }
 
-    // 9. Clear / Sunny
+    // 9. Clear / Sunny (cloud < 15% or code 0)
     return {
         desc: isNight ? "পরিষ্কার রাত" : "পরিষ্কার ও রৌদ্রোজ্জ্বল",
         icon: isNight ? '<i class="fa-solid fa-moon" style="color: #f3f4f6;"></i>' : '<i class="fa-solid fa-sun" style="color: #f59e0b;"></i>'
@@ -2249,14 +2254,39 @@ function startPeriodicCheck() {
     if (appState.checkInterval) clearInterval(appState.checkInterval);
     appState.checkInterval = setInterval(() => {
         if (appState.location) {
-            console.log('⏰ Periodic weather update (10-min interval)...');
+            console.log('⏰ Dynamic live weather update (3-min interval)...');
             fetchWeatherData();
         }
-    }, 10 * 60 * 1000); // 10 minutes
+    }, 3 * 60 * 1000); // 3 minutes for ultra-responsive live weather // 10 minutes
 }
 
 // ============ Auto-sync on load ============
 // When page loads with saved location, sync to SW
+// ============ Auto-refresh on Tab Visibility & Focus ============
+let lastVisibilityFetch = Date.now();
+
+function triggerLiveForegroundRefresh() {
+    const now = Date.now();
+    // If more than 60 seconds since last fetch, immediately pull fresh live weather
+    if (appState.location && (now - lastVisibilityFetch > 60 * 1000)) {
+        lastVisibilityFetch = now;
+        console.log('🔄 Foreground active: Auto-fetching fresh live radar & weather data...');
+        fetchWeatherData();
+    }
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+        triggerLiveForegroundRefresh();
+    } else if (document.visibilityState === 'hidden') {
+        if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+            navigator.serviceWorker.controller.postMessage({ type: 'START_BACKGROUND_CHECK' });
+        }
+    }
+});
+
+window.addEventListener('focus', triggerLiveForegroundRefresh);
+
 window.addEventListener('load', () => {
     if (appState.location) {
         // Slight delay to ensure SW is ready
