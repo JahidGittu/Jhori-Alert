@@ -1,0 +1,17 @@
+{
+  "name": "jhori-alert",
+  "version": "2.4.0",
+  "description": "ঝড়ি এলার্ট - বৃষ্টির পূর্বাভাস ও সতর্কতা",
+  "main": "app.js",
+  "scripts": {
+    "start": "npx http-server . -p 8080 -c-1"
+  },
+  "keywords": [
+    "weather",
+    "bangladesh",
+    "rain-alert",
+    "pwa"
+  ],
+  "author": "JahidGittu",
+  "license": "MIT"
+}
