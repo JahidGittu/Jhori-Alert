@@ -1160,10 +1160,24 @@ async function manualRefresh() {
 // ============ Accurate Real-World Weather Interpretation ============
 // IMPORTANT: Open-Meteo weathercode 51 (drizzle) with precip <= 0.2mm is TRACE moisture — 
 // often just humidity condensation, NOT visible rain. Only show rain when precip >= 0.3mm.
-function getRealCurrentWeatherInfo(current, isNight) {
-    const code = current.weathercode !== undefined ? current.weathercode : (current.weather_code || 0);
+function getRealCurrentWeatherInfo(current, isNight, currentHourly) {
+    let code = current.weathercode !== undefined ? current.weathercode : (current.weather_code || 0);
     const cloud = current.cloudcover !== undefined ? current.cloudcover : (current.cloud_cover !== undefined ? current.cloud_cover : 50);
-    const precip = current.precipitation || 0;
+    let precip = current.precipitation || 0;
+    const hum = current.relative_humidity_2m || 70;
+
+    // Intelligent live blend: if 15-min current sensor is between drizzle cycles (0 precip) 
+    // but current hour's active satellite/radar forecast confirms high probability drizzle
+    if (currentHourly) {
+        const hProb = currentHourly.precipitation_probability || 0;
+        const hPrecip = currentHourly.precipitation || 0;
+        const hCode = currentHourly.weathercode || 0;
+
+        if (precip < 0.2 && hProb >= 65 && (hPrecip >= 0.2 || hCode >= 51) && hum >= 80) {
+            precip = Math.max(precip, hPrecip);
+            if (code < 51) code = (hCode >= 51) ? hCode : 51;
+        }
+    }
 
     // 1. Severe Thunderstorms & Hail
     if (code >= 95) {
@@ -1189,10 +1203,10 @@ function getRealCurrentWeatherInfo(current, isNight) {
         };
     }
 
-    // 4. Light Rain / Drizzle (Strictly require active measurable precipitation >= 0.3mm)
-    if (precip >= 0.3 || (code >= 51 && code <= 80 && precip >= 0.2)) {
+    // 4. Light Rain / Drizzle / Intermittent Spitting Rain
+    if (precip >= 0.2 || (code >= 51 && code <= 80 && precip >= 0.15)) {
         return {
-            desc: (cloud < 60 && !isNight) ? "রোদ ও হালকা বৃষ্টি" : (isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "হালকা গুঁড়ি গুঁড়ি বৃষ্টি"),
+            desc: (cloud < 60 && !isNight) ? "রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি" : (isNight ? "গুঁড়ি গুঁড়ি বৃষ্টি" : "গুঁড়ি গুঁড়ি বৃষ্টি / ছিটেফোঁটা"),
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>'
         };
     }
@@ -1244,24 +1258,38 @@ function updateUI(data) {
 
     const now = new Date();
     const currentHour = now.getHours();
-    // Use real is_day from API if available, otherwise approximate
     const isNight = currentHour < 6 || currentHour >= 19;
 
-    const elTemp = document.getElementById('current-temp'); if (elTemp) elTemp.textContent = toBanglaNumber(Math.round(current.temperature_2m)) + '°';
+    let startIdx = 0;
+    if (hourly && hourly.time) {
+        startIdx = findCurrentHourIndex(hourly, now);
+    }
 
-    const weatherInfo = getRealCurrentWeatherInfo(current, isNight);
+    const currentHourly = (hourly && hourly.time && startIdx >= 0) ? {
+        precipitation_probability: hourly.precipitation_probability[startIdx],
+        precipitation: hourly.precipitation[startIdx],
+        weathercode: hourly.weathercode[startIdx],
+        temperature_2m: hourly.temperature_2m[startIdx],
+        cloudcover: hourly.cloudcover ? hourly.cloudcover[startIdx] : 50
+    } : null;
+
+    const weatherInfo = getRealCurrentWeatherInfo(current, isNight, currentHourly);
     const weatherIconEl = document.getElementById('weather-icon');
     if (weatherIconEl) {
         weatherIconEl.innerHTML = weatherInfo.icon;
     }
     const elDesc = document.getElementById('weather-desc'); if (elDesc) elDesc.textContent = weatherInfo.desc;
 
+    const elTemp = document.getElementById('current-temp'); if (elTemp) elTemp.textContent = toBanglaNumber(Math.round(current.temperature_2m)) + '°';
     const elHum = document.getElementById('humidity'); if (elHum) elHum.textContent = toBanglaNumber(Math.round(current.relative_humidity_2m)) + '%';
     const elWind = document.getElementById('wind-speed'); if (elWind) elWind.textContent = toBanglaNumber(Math.round(current.windspeed_10m)) + ' কি.মি.';
     
-    // Display precipitation accurately (Trace moisture / condensation < 0.2mm is 0.0 mm dry ground)
-    const rawPrecip = current.precipitation || 0;
-    const displayPrecip = rawPrecip >= 0.2 ? rawPrecip : 0;
+    // Display precipitation: if active intermittent drizzle is confirmed by current hourly, reflect the drizzle measurement
+    let effectiveCurrentPrecip = current.precipitation || 0;
+    if (effectiveCurrentPrecip < 0.2 && currentHourly && currentHourly.precipitation >= 0.2 && currentHourly.precipitation_probability >= 65 && current.relative_humidity_2m >= 80) {
+        effectiveCurrentPrecip = currentHourly.precipitation;
+    }
+    const displayPrecip = effectiveCurrentPrecip >= 0.2 ? effectiveCurrentPrecip : 0;
     const elPrecip = document.getElementById('precipitation'); if (elPrecip) elPrecip.textContent = toBanglaNumber(displayPrecip.toFixed(1)) + ' মি.মি.';
 
     updateHourlyForecast(hourly);
