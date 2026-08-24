@@ -1686,8 +1686,8 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             spokenRain = 'বৃষ্টির সম্ভাবনা নেই, আবহাওয়া মূলত শুষ্ক থাকবে';
         } else if (hasThunder && maxPrecip >= 1.0) {
             const peakH = seg.hours[seg.precips.indexOf(maxPrecip)];
-            rainDesc = `বজ্রসহ বৃষ্টির আশঙ্কা আছে (বিশেষ করে ${formatHourBanglaPossessive(peakH)} দিকে, আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)।`;
-            spokenRain = `বজ্রসহ বৃষ্টির আশঙ্কা রয়েছে, বিশেষ করে ${formatHourBanglaPossessive(peakH)} দিকে`;
+            rainDesc = `বিশেষ করে **${formatHourBanglaPossessive(peakH)} দিকে** বজ্রসহ বৃষ্টির আশঙ্কা রয়েছে (আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)।`;
+            spokenRain = `বিশেষ করে ${formatHourBanglaPossessive(peakH)} দিকে বজ্রসহ বৃষ্টির আশঙ্কা রয়েছে`;
         } else if (activeRainIndices.length > 0 && activeRainIndices.length < seg.hours.length) {
             const firstH = seg.hours[activeRainIndices[0]];
             const lastH = seg.hours[activeRainIndices[activeRainIndices.length - 1]];
