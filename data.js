@@ -849,65 +849,77 @@ const BD_DIVISIONS = {
     }
 };
 
-// আবহাওয়া কোড → বাংলা বিবরণ ও আইকন (WMO Weather Code)
-const WEATHER_CODES = {
-    0: { desc: "পরিষ্কার আকাশ", icon: "☀️", iconNight: "🌙" },
-    1: { desc: "প্রায় পরিষ্কার", icon: "🌤️", iconNight: "🌙" },
-    2: { desc: "আংশিক মেঘলা", icon: "⛅", iconNight: "☁️" },
-    3: { desc: "মেঘাচ্ছন্ন", icon: "☁️", iconNight: "☁️" },
-    45: { desc: "কুয়াশা", icon: "🌫️", iconNight: "🌫️" },
-    48: { desc: "ঘন কুয়াশা", icon: "🌫️", iconNight: "🌫️" },
-    51: { desc: "হালকা গুঁড়ি গুঁড়ি বৃষ্টি", icon: "🌦️", iconNight: "🌧️" },
-    53: { desc: "মাঝারি গুঁড়ি গুঁড়ি বৃষ্টি", icon: "🌦️", iconNight: "🌧️" },
-    55: { desc: "ঘন গুঁড়ি গুঁড়ি বৃষ্টি", icon: "🌧️", iconNight: "🌧️" },
-    61: { desc: "হালকা বৃষ্টি", icon: "🌧️", iconNight: "🌧️" },
-    63: { desc: "মাঝারি বৃষ্টি", icon: "🌧️", iconNight: "🌧️" },
-    65: { desc: "ভারী বৃষ্টি", icon: "🌧️", iconNight: "🌧️" },
-    66: { desc: "শিলাবৃষ্টি", icon: "🌨️", iconNight: "🌨️" },
-    67: { desc: "ভারী শিলাবৃষ্টি", icon: "🌨️", iconNight: "🌨️" },
-    71: { desc: "হালকা তুষারপাত", icon: "🌨️", iconNight: "🌨️" },
-    73: { desc: "মাঝারি তুষারপাত", icon: "🌨️", iconNight: "🌨️" },
-    75: { desc: "ভারী তুষারপাত", icon: "❄️", iconNight: "❄️" },
-    80: { desc: "হালকা বৃষ্টি ঝাপটা", icon: "🌦️", iconNight: "🌧️" },
-    81: { desc: "মাঝারি বৃষ্টি ঝাপটা", icon: "🌧️", iconNight: "🌧️" },
-    82: { desc: "ভারী বৃষ্টি ঝাপটা", icon: "⛈️", iconNight: "⛈️" },
-    85: { desc: "হালকা ঝড়ো", icon: "🌨️", iconNight: "🌨️" },
-    86: { desc: "ভারী ঝড়ো ঝাপটা", icon: "🌨️", iconNight: "🌨️" },
-    95: { desc: "বজ্রপাত সহ ঝড়", icon: "⛈️", iconNight: "⛈️" },
-    96: { desc: "শিলাবৃষ্টিসহ ঝড়", icon: "⛈️", iconNight: "⛈️" },
-    99: { desc: "ভারী শিলাবৃষ্টিসহ ঝড়", icon: "⛈️", iconNight: "⛈️" }
-};
+// ============================================
+// অ্যাপ কনস্ট্যান্ট ও সময়/ভাষা হেল্পার (v2.5.0)
+// ============================================
+
+const JHORI_APP_VERSION = '2.5.0';
+const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000; // Asia/Dhaka = স্থায়ী UTC+06:00 (DST নেই)
 
 // বাংলা সংখ্যা কনভার্টার
 function toBanglaNumber(num) {
     const banglaDigits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
-    return String(num).replace(/[0-9]/g, d => banglaDigits[parseInt(d)]);
+    return String(num).replace(/[0-9]/g, d => banglaDigits[parseInt(d, 10)]);
+}
+
+// নিরাপদ HTML এস্কেপ (XSS প্রতিরোধ)
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// Open-Meteo Asia/Dhaka ISO টাইমস্ট্যাম্পকে ডিভাইস টাইমজোন-নিরপেক্ষ UTC epoch (ms)-এ রূপান্তর
+function parseDhakaISO(isoStr) {
+    if (!isoStr || typeof isoStr !== 'string') return NaN;
+    const hasOffset = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(isoStr);
+    const normalized = hasOffset ? isoStr : `${isoStr}+06:00`;
+    return Date.parse(normalized);
+}
+
+// যেকোনো epoch (ms) থেকে Asia/Dhaka ওয়াল-ক্লক অংশ বের করা (ডিভাইসের টাইমজোন যাই হোক না কেন)
+function getDhakaParts(ms) {
+    const d = new Date((typeof ms === 'number' ? ms : Date.now()) + DHAKA_OFFSET_MS);
+    return {
+        year: d.getUTCFullYear(),
+        month: d.getUTCMonth(), // 0-11
+        day: d.getUTCDate(),
+        hour: d.getUTCHours(),
+        minute: d.getUTCMinutes(),
+        second: d.getUTCSeconds(),
+        daySerial: Math.floor(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 86400000),
+        dateKey: `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`
+    };
 }
 
 // সময় ফর্ম্যাট (বাংলায় - সঠিক প্রহর সহ)
 function formatHourBangla(hour) {
+    const normalized = ((Number(hour) % 24) + 24) % 24;
     let period, h;
-    if (hour === 0) { period = "রাত"; h = 12; }
-    else if (hour >= 1 && hour <= 3) { period = "রাত"; h = hour; }
-    else if (hour >= 4 && hour <= 5) { period = "ভোর"; h = hour; }
-    else if (hour >= 6 && hour < 12) { period = "সকাল"; h = hour; }
-    else if (hour === 12) { period = "দুপুর"; h = 12; }
-    else if (hour > 12 && hour < 15) { period = "দুপুর"; h = hour - 12; }
-    else if (hour >= 15 && hour < 18) { period = "বিকেল"; h = hour - 12; }
-    else if (hour >= 18 && hour < 20) { period = "সন্ধ্যা"; h = hour - 12; }
-    else { period = "রাত"; h = hour - 12; }
+    if (normalized === 0) { period = "রাত"; h = 12; }
+    else if (normalized >= 1 && normalized <= 3) { period = "রাত"; h = normalized; }
+    else if (normalized >= 4 && normalized <= 5) { period = "ভোর"; h = normalized; }
+    else if (normalized >= 6 && normalized < 12) { period = "সকাল"; h = normalized; }
+    else if (normalized === 12) { period = "দুপুর"; h = 12; }
+    else if (normalized > 12 && normalized < 15) { period = "দুপুর"; h = normalized - 12; }
+    else if (normalized >= 15 && normalized < 18) { period = "বিকেল"; h = normalized - 12; }
+    else if (normalized >= 18 && normalized < 20) { period = "সন্ধ্যা"; h = normalized - 12; }
+    else { period = "রাত"; h = normalized - 12; }
     return period + " " + toBanglaNumber(h) + "টা";
 }
 
 // সময় পার্থক্য বাংলায়
 function formatTimeDiffBangla(minutes) {
-    if (minutes < 60) {
-        return toBanglaNumber(minutes) + ' মিনিট';
-    } else {
-        const hours = Math.floor(minutes / 60);
-        const mins = minutes % 60;
-        let str = toBanglaNumber(hours) + ' ঘন্টা';
-        if (mins > 0) str += ' ' + toBanglaNumber(mins) + ' মিনিট';
-        return str;
+    const m = Math.max(0, Math.round(minutes));
+    if (m < 60) {
+        return toBanglaNumber(m) + ' মিনিট';
     }
+    const hours = Math.floor(m / 60);
+    const mins = m % 60;
+    let str = toBanglaNumber(hours) + ' ঘন্টা';
+    if (mins > 0) str += ' ' + toBanglaNumber(mins) + ' মিনিট';
+    return str;
 }

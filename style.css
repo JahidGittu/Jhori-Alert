@@ -1022,6 +1022,11 @@ body {
     line-height: 1.6;
 }
 
+.segment-desc strong {
+    color: #f8fafc;
+    font-weight: 700;
+}
+
 .rain-timeline {
     display: flex;
     flex-direction: column;
@@ -2197,6 +2202,71 @@ body {
     color: #6ee7b7;
 }
 
+.update-feedback-box.error {
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: #fca5a5;
+}
+
+.audio-status-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(59, 130, 246, 0.16);
+    color: #93c5fd;
+    border: 1px solid rgba(59, 130, 246, 0.25);
+}
+
+.btn-enable-notif {
+    width: 100%;
+    padding: 11px 16px;
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(249, 115, 22, 0.2));
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    color: #fcd34d;
+    border-radius: 12px;
+    font-family: var(--font-family);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: all 0.2s ease;
+}
+
+.btn-enable-notif:hover {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.32), rgba(249, 115, 22, 0.32));
+    color: #fff;
+}
+
+.notif-status-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    color: #6ee7b7;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.notif-denied-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    color: #fca5a5;
+    font-size: 12px;
+    font-weight: 600;
+}
+
 .update-feedback-box.available {
     background: rgba(245, 158, 11, 0.12);
     border: 1px solid rgba(245, 158, 11, 0.35);
@@ -2482,7 +2552,7 @@ body {
         gap: 8px;
     }
 
-    .current-temp {
+    .temp-large {
         font-size: 44px;
     }
 
@@ -2741,8 +2811,8 @@ body {
         font-size: 13px;
     }
 
-    .hour-pop {
-        font-size: 10px;
+    .hour-rain {
+        font-size: 11px;
     }
 
     /* 4. Rain Forecast Timeline Card (Balanced Height on Right) */
@@ -2765,9 +2835,8 @@ body {
         line-height: 1.4;
     }
 
-    .segment-card {
-        padding: 8px 12px;
-        margin-bottom: 6px;
+    .forecast-segment-card {
+        padding: 10px 12px;
     }
 
     .segment-title {

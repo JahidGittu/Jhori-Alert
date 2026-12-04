@@ -2,7 +2,7 @@
 <html lang="bn">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="referrer" content="no-referrer">
     <title>ঝড়ি এলার্ট - বৃষ্টির পূর্বাভাস ও সতর্কতা</title>
     <meta name="description" content="বাংলাদেশের যেকোনো এলাকার বৃষ্টির সময় সঠিক পূর্বাভাস এবং এলার্ট পান">
@@ -17,7 +17,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <!-- FontAwesome 6 Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=2.5.0">
 </head>
 <body>
     <!-- Hidden Update Banner (shows only when new version available) -->
@@ -27,7 +27,7 @@
             <span class="update-text">নতুন আপডেট পাওয়া গেছে!</span>
         </div>
         <div class="update-actions">
-            <a id="update-download-link" href="#" class="update-btn update-btn-download" onclick="downloadUpdate()">
+            <a id="update-download-link" href="#" target="_blank" rel="noopener noreferrer" class="update-btn update-btn-download" onclick="downloadUpdate()">
                 <i class="fa-solid fa-cloud-arrow-down"></i> আপডেট করুন
             </a>
             <button class="update-btn update-btn-dismiss" onclick="dismissUpdate()" title="বন্ধ করুন">
@@ -320,6 +320,7 @@
                             <span class="alert-item-label">
                                 <i class="fa-solid fa-volume-high" style="color: #60a5fa;"></i>
                                 <span>অডিও নোটিফিকেশন এলার্ট</span>
+                                <span id="audio-status-text" class="audio-status-pill">চালু আছে</span>
                             </span>
                             <label class="toggle-switch">
                                 <input type="checkbox" id="audio-toggle" checked onchange="toggleAudio()">
@@ -346,7 +347,7 @@
                     <div class="update-status-panel">
                         <div class="version-info-row">
                             <span class="version-label">ইনস্টলড ভার্সন:</span>
-                            <span class="version-badge" id="current-version-badge">v1.5.0 (Latest)</span>
+                            <span class="version-badge" id="current-version-badge">v2.5.0</span>
                         </div>
 
                         <div id="manual-update-feedback" class="update-feedback-box" style="display: none;"></div>
@@ -358,7 +359,27 @@
                     </div>
                 </div>
 
-                <!-- 3. Alert Timing Preferences -->
+                <!-- 3.5 Browser Push Notifications (PWA/Web only) -->
+                <div class="settings-card" id="browser-notification-card" style="display: none;">
+                    <div class="settings-card-header">
+                        <span class="card-header-icon alert-header-icon"><i class="fa-solid fa-paper-plane"></i></span>
+                        <div>
+                            <h3>ব্রাউজার নোটিফিকেশন</h3>
+                            <p class="settings-card-sub">ব্রাউজার থেকে বৃষ্টির তাৎক্ষণিক পুশ সতর্কতা পান</p>
+                        </div>
+                    </div>
+                    <button id="notification-permission" class="btn-enable-notif" onclick="requestNotificationPermission()" style="display: none;">
+                        <i class="fa-solid fa-bell"></i> নোটিফিকেশন চালু করুন
+                    </button>
+                    <div id="notification-status" class="notif-status-badge" style="display: none;">
+                        <i class="fa-solid fa-circle-check"></i> ব্রাউজার নোটিফিকেশন চালু আছে
+                    </div>
+                    <div id="notification-denied" class="notif-denied-badge" style="display: none;">
+                        <i class="fa-solid fa-ban"></i> ব্রাউজার সেটিংস থেকে নোটিফিকেশন ব্লক করা আছে
+                    </div>
+                </div>
+
+                <!-- 4. Alert Timing Preferences -->
                 <div class="settings-card">
                     <div class="settings-card-header">
                         <span class="card-header-icon alert-header-icon"><i class="fa-solid fa-bell"></i></span>
@@ -415,8 +436,8 @@
         </div>
     </div>
 
-    <script src="data.js?v=2.4.1"></script>
-    <script src="app.js?v=2.4.1"></script>
+    <script src="data.js?v=2.5.0"></script>
+    <script src="app.js?v=2.5.0"></script>
     <script>
         // Service Worker Registration for PWA/Browser (Disabled in Native Capacitor App to prevent stale cache)
         const isCapacitorNative = !!window.Capacitor || window.location.protocol.startsWith('capacitor') || window.location.protocol === 'file:';

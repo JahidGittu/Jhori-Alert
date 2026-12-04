@@ -8,6 +8,9 @@ on:
 permissions:
   contents: write
 
+env:
+  APP_VERSION: "2.5.0"
+
 jobs:
   build-apk:
     name: Build Android APK
@@ -31,58 +34,60 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Prepare Web Assets & Capacitor with Native Plugins
+      - name: Validate Web Assets & Prepare Capacitor (Pinned v7)
         run: |
+          set -euo pipefail
+
+          # Verify all web JS syntax before bundling
+          node --check data.js
+          node --check app.js
+          node --check sw.js
+          echo "✅ Web JavaScript syntax checks passed"
+
           # Copy web assets to dist/
           mkdir -p dist
-          cp index.html style.css app.js data.js manifest.json sw.js dist/ || true
-          cp icon.jpg dist/icon.jpg || true
-          
-          # Inject build ID and commit SHA into app.js for update checker
+          cp index.html style.css app.js data.js manifest.json sw.js icon.jpg dist/
+
+          # Inject build ID and commit SHA into dist/app.js for update checker
           BUILD_SHA=$(git rev-parse --short HEAD)
           RUN_NUM="${{ github.run_number }}"
           sed -i "s/__BUILD_ID__/$RUN_NUM/g" dist/app.js
           sed -i "s/__COMMIT_SHA__/$BUILD_SHA/g" dist/app.js
-          echo "Build ID injected: Run #$RUN_NUM, Commit $BUILD_SHA"
+          node --check dist/app.js
+          echo "✅ Build ID injected: v$APP_VERSION (Run #$RUN_NUM, Commit $BUILD_SHA)"
 
-          # Initialize npm and install Capacitor + native plugins
-          npm init -y
-          npm install @capacitor/core@latest @capacitor/cli@latest @capacitor/android@latest
-          npm install @capacitor/local-notifications@latest
-          npm install @capacitor/preferences@latest
+          # Install exact pinned Capacitor 7 versions (compatible with Node 22 + Java 21)
+          npm install --no-save \
+            @capacitor/core@7.6.11 \
+            @capacitor/cli@7.6.11 \
+            @capacitor/android@7.6.11 \
+            @capacitor/preferences@7.0.4
 
-          # Create Capacitor config with plugin settings
+          # Create clean Capacitor config (no unused plugins or placeholder icons)
           cat > capacitor.config.json << 'CAPCONFIG'
           {
             "appId": "com.jahidgittu.jhorialert",
             "appName": "ঝড়ি এলার্ট",
             "webDir": "dist",
-            "plugins": {
-              "LocalNotifications": {
-                "smallIcon": "ic_stat_icon_config_sample",
-                "iconColor": "#3b82f6",
-                "sound": "default"
-              }
-            },
             "android": {
-              "allowMixedContent": true
+              "allowMixedContent": false
             }
           }
           CAPCONFIG
 
-          # Initialize and add Android platform
+          # Add Android platform
           npx cap add android
 
-      - name: Inject Native Background Service Code
+      - name: Inject Enterprise Native Background Service Code
         run: |
+          set -euo pipefail
           JAVA_DIR="android/app/src/main/java/com/jahidgittu/jhorialert"
-          RES_DIR="android/app/src/main/res"
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          mkdir -p "$JAVA_DIR"
 
           # ============================================
           # 1. WeatherCheckReceiver.java
-          #    AlarmManager fires this every 15 minutes
-          #    It fetches weather data and shows notification
+          #    Doze-safe 15-min weather polling with minutely_15 + forecast_days=2,
+          #    unified alert rules matching app.js & sw.js 1:1, and leak-proof TTS
           # ============================================
           cat > "$JAVA_DIR/WeatherCheckReceiver.java" << 'JAVAEOF'
           package com.jahidgittu.jhorialert;
@@ -96,14 +101,19 @@ jobs:
           import android.content.Intent;
           import android.content.SharedPreferences;
           import android.media.AudioAttributes;
+          import android.media.AudioFocusRequest;
           import android.media.AudioManager;
           import android.media.MediaPlayer;
+          import android.media.Ringtone;
           import android.media.RingtoneManager;
           import android.net.Uri;
           import android.os.Build;
+          import android.os.Bundle;
           import android.os.PowerManager;
           import android.os.VibrationEffect;
           import android.os.Vibrator;
+          import android.speech.tts.TextToSpeech;
+          import android.speech.tts.UtteranceProgressListener;
           import android.util.Log;
 
           import androidx.core.app.NotificationCompat;
@@ -112,28 +122,41 @@ jobs:
           import org.json.JSONObject;
 
           import java.io.BufferedReader;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
           import java.io.InputStreamReader;
           import java.net.HttpURLConnection;
           import java.net.URL;
+          import java.net.URLEncoder;
           import java.text.SimpleDateFormat;
           import java.util.Date;
+          import java.util.HashMap;
           import java.util.Locale;
+          import java.util.Map;
           import java.util.TimeZone;
+          import java.util.concurrent.CountDownLatch;
+          import java.util.concurrent.TimeUnit;
+          import java.util.concurrent.atomic.AtomicBoolean;
 
           public class WeatherCheckReceiver extends BroadcastReceiver {
               private static final String TAG = "JhoriWeather";
               private static final String CHANNEL_ID = "jhori_rain_alerts";
               private static final String CHANNEL_NAME = "বৃষ্টি এলার্ট";
-              private static final int ALARM_INTERVAL_MS = 15 * 60 * 1000; // 15 minutes
+              private static final long ALARM_INTERVAL_MS = 15L * 60L * 1000L; // 15 minutes
 
               @Override
               public void onReceive(Context context, Intent intent) {
                   Log.d(TAG, "WeatherCheckReceiver triggered");
-                  PendingResult pendingResult = goAsync();
+                  final Context appContext = context.getApplicationContext();
+                  final PendingResult pendingResult = goAsync();
+
+                  // Immediately reschedule next Doze-safe check (15 min)
+                  scheduleAlarm(appContext, ALARM_INTERVAL_MS);
 
                   new Thread(() -> {
                       try {
-                          checkWeatherAndNotify(context);
+                          checkWeatherAndNotify(appContext);
                       } catch (Exception e) {
                           Log.e(TAG, "Weather check error: " + e.getMessage(), e);
                       } finally {
@@ -144,7 +167,6 @@ jobs:
 
               private void checkWeatherAndNotify(Context context) {
                   try {
-                      // Read location from Capacitor SharedPreferences
                       SharedPreferences prefs = context.getSharedPreferences(
                           "CapacitorStorage", Context.MODE_PRIVATE);
                       String locationJson = prefs.getString("jhori_native_location", null);
@@ -157,16 +179,18 @@ jobs:
                       JSONObject location = new JSONObject(locationJson);
                       double lat = location.getDouble("lat");
                       double lon = location.getDouble("lon");
-                      String areaName = location.optString("upazila",
-                          location.optString("name", "আপনার এলাকা"));
+                      String areaName = location.optString("area", "");
+                      if (areaName.isEmpty()) {
+                          areaName = location.optString("upazila",
+                              location.optString("name", "আপনার এলাকা"));
+                      }
 
-                      Log.d(TAG, "Checking weather for: " + areaName + " (" + lat + ", " + lon + ")");
-
-                      // Fetch weather from Open-Meteo
+                      // forecast_days=2 + minutely_15 prevents midnight blind spot & gives 15-min precision
                       String apiUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + lat
                           + "&longitude=" + lon
-                          + "&hourly=precipitation_probability,precipitation,weathercode"
-                          + "&timezone=Asia/Dhaka&forecast_days=1";
+                          + "&hourly=precipitation_probability,precipitation,weather_code"
+                          + "&minutely_15=precipitation,weather_code"
+                          + "&timezone=Asia/Dhaka&forecast_days=2";
 
                       String response = httpGet(apiUrl);
                       if (response == null) {
@@ -176,16 +200,34 @@ jobs:
 
                       JSONObject data = new JSONObject(response);
                       JSONObject hourly = data.getJSONObject("hourly");
-                      JSONArray times = hourly.getJSONArray("time");
-                      JSONArray probs = hourly.getJSONArray("precipitation_probability");
-                      JSONArray precips = hourly.getJSONArray("precipitation");
-                      JSONArray codes = hourly.getJSONArray("weathercode");
+                      JSONArray hTimes = hourly.getJSONArray("time");
+                      JSONArray hProbs = hourly.getJSONArray("precipitation_probability");
+                      JSONArray hPrecips = hourly.getJSONArray("precipitation");
+                      JSONArray hCodes = hourly.has("weather_code")
+                          ? hourly.getJSONArray("weather_code")
+                          : hourly.getJSONArray("weathercode");
+
+                      Map<String, Integer> hourProbMap = new HashMap<>();
+                      for (int i = 0; i < hTimes.length(); i++) {
+                          String ts = hTimes.getString(i);
+                          if (ts.length() >= 13) {
+                              hourProbMap.put(ts.substring(0, 13), hProbs.optInt(i, 0));
+                          }
+                      }
+
+                      TimeZone dhakaTz = TimeZone.getTimeZone("Asia/Dhaka");
+                      SimpleDateFormat isoFmt = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US);
+                      isoFmt.setTimeZone(dhakaTz);
+
+                      SimpleDateFormat dayFmt = new SimpleDateFormat("yyyyMMdd", Locale.US);
+                      dayFmt.setTimeZone(dhakaTz);
+
+                      SimpleDateFormat hourFmt = new SimpleDateFormat("HH", Locale.US);
+                      hourFmt.setTimeZone(dhakaTz);
 
                       long nowMs = System.currentTimeMillis();
-                      SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US);
-                      sdf.setTimeZone(TimeZone.getTimeZone("Asia/Dhaka"));
+                      String today = dayFmt.format(new Date(nowMs));
 
-                      // Read alert settings
                       String settingsJson = prefs.getString("jhori_native_alert_settings",
                           "{\"alert15\":true,\"alert30\":true,\"alert60\":true}");
                       JSONObject settings = new JSONObject(settingsJson);
@@ -193,98 +235,135 @@ jobs:
                       boolean alert30 = settings.optBoolean("alert30", true);
                       boolean alert60 = settings.optBoolean("alert60", true);
 
-                      // Track sent alerts to avoid duplicates
-                      String today = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+                      boolean processedMinutely = false;
+                      if (data.has("minutely_15")) {
+                          JSONObject m15 = data.getJSONObject("minutely_15");
+                          JSONArray mTimes = m15.optJSONArray("time");
+                          JSONArray mPrecips = m15.optJSONArray("precipitation");
+                          JSONArray mCodes = m15.has("weather_code")
+                              ? m15.optJSONArray("weather_code")
+                              : m15.optJSONArray("weathercode");
 
-                      for (int i = 0; i < times.length(); i++) {
-                          try {
-                              Date t = sdf.parse(times.getString(i));
-                              if (t == null) continue;
-                              long diffMin = (t.getTime() - nowMs) / 60000;
+                          if (mTimes != null && mPrecips != null && mTimes.length() > 0) {
+                              processedMinutely = true;
+                              for (int i = 0; i < mTimes.length(); i++) {
+                                  String ts = mTimes.getString(i);
+                                  Date t = isoFmt.parse(ts);
+                                  if (t == null) continue;
+                                  long diffMin = (t.getTime() - nowMs) / 60000L;
+                                  if (diffMin < 5) continue;
+                                  if (diffMin > 75) break;
 
-                              if (diffMin < 0) continue;
-                              if (diffMin > 90) break;
+                                  double precipMmH = mPrecips.optDouble(i, 0.0) * 4.0;
+                                  int code = (mCodes != null) ? mCodes.optInt(i, 0) : 0;
+                                  String hourKey = ts.length() >= 13 ? ts.substring(0, 13) : "";
+                                  int prob = hourProbMap.containsKey(hourKey)
+                                      ? hourProbMap.get(hourKey)
+                                      : (precipMmH >= 0.4 ? 70 : 0);
 
-                              int prob = probs.getInt(i);
-                              double precip = precips.getDouble(i);
-                              int code = codes.getInt(i);
-
-                              if (prob < 50 || (precip < 0.5 && code < 95)) continue;
-
-                              String rainType = getRainType(precip, code);
-                              String hourStr = formatHourBangla(t);
-
-                              // 60 min alert
-                              if (alert60 && diffMin >= 50 && diffMin <= 70) {
-                                  String key = "alert_60_" + i + "_" + today;
-                                  if (!prefs.getBoolean(key, false)) {
-                                      prefs.edit().putBoolean(key, true).apply();
-                                      showNotification(context,
-                                          "⏰ ১ ঘন্টা আগে সতর্কতা",
-                                          areaName + "তে আর ১ ঘন্টায় " + rainType + " শুরু হতে পারে (" + hourStr + ")। ছাতা রাখুন!",
-                                          1001 + i, false);
+                                  if (evaluateAndNotify(context, prefs, areaName, today, dayFmt, hourFmt,
+                                      t, diffMin, precipMmH, prob, code, alert15, alert30, alert60)) {
+                                      break;
                                   }
                               }
-
-                              // 30 min alert
-                              if (alert30 && diffMin >= 20 && diffMin <= 40) {
-                                  String key = "alert_30_" + i + "_" + today;
-                                  if (!prefs.getBoolean(key, false)) {
-                                      prefs.edit().putBoolean(key, true).apply();
-                                      showNotification(context,
-                                          "⚠️ ৩০ মিনিটে বৃষ্টি!",
-                                          areaName + "তে আর ৩০ মিনিটে " + rainType + " শুরু হতে পারে। এখনই আশ্রয় নিন!",
-                                          2001 + i, true);
-                                  }
-                              }
-
-                              // 15 min alert
-                              if (alert15 && diffMin >= 10 && diffMin <= 20) {
-                                  String key = "alert_15_" + i + "_" + today;
-                                  if (!prefs.getBoolean(key, false)) {
-                                      prefs.edit().putBoolean(key, true).apply();
-                                      showNotification(context,
-                                          "🚨 মাত্র ১৫ মিনিটে বৃষ্টি!",
-                                          areaName + "তে মাত্র ১৫ মিনিটে " + rainType + " শুরু! এখনই ছাতা নিন!",
-                                          3001 + i, true);
-                                  }
-                              }
-
-                              // Only process first rain window
-                              break;
-
-                          } catch (Exception e) {
-                              Log.e(TAG, "Parse error at index " + i, e);
                           }
                       }
 
-                      // Clean old alert flags (older than today)
+                      if (!processedMinutely) {
+                          for (int i = 0; i < hTimes.length(); i++) {
+                              Date t = isoFmt.parse(hTimes.getString(i));
+                              if (t == null) continue;
+                              long diffMin = (t.getTime() - nowMs) / 60000L;
+                              if (diffMin < 5) continue;
+                              if (diffMin > 75) break;
+
+                              double precipMmH = hPrecips.optDouble(i, 0.0);
+                              int prob = hProbs.optInt(i, 0);
+                              int code = hCodes.optInt(i, 0);
+
+                              if (evaluateAndNotify(context, prefs, areaName, today, dayFmt, hourFmt,
+                                  t, diffMin, precipMmH, prob, code, alert15, alert30, alert60)) {
+                                  break;
+                              }
+                          }
+                      }
+
                       cleanOldAlertFlags(prefs, today);
-
                       Log.d(TAG, "Weather check complete");
-
                   } catch (Exception e) {
                       Log.e(TAG, "Weather analysis error: " + e.getMessage(), e);
                   }
               }
 
-              private void showNotification(Context context, String title, String body,
-                                             int notificationId, boolean urgent) {
-                  Log.d(TAG, "Showing notification: " + title);
+              private boolean evaluateAndNotify(
+                  Context context, SharedPreferences prefs, String areaName, String today,
+                  SimpleDateFormat dayFmt, SimpleDateFormat hourFmt, Date slotDate,
+                  long diffMin, double precipMmH, int prob, int code,
+                  boolean alert15, boolean alert30, boolean alert60
+              ) {
+                  // Unified rule matching app.js & sw.js 1:1
+                  boolean alertWorthy = (code >= 95) || (precipMmH >= 0.8 && prob >= 45) || (precipMmH >= 1.5);
+                  if (!alertWorthy) return false;
 
+                  String rainType = getRainType(precipMmH, code);
+                  String hourStr = formatHourBangla(slotDate);
+                  String slotKey = dayFmt.format(slotDate) + "_" + hourFmt.format(slotDate);
+                  int notifIdBase = Math.abs(slotKey.hashCode()) % 10000;
+
+                  // Gap-free, overlap-free windows: 45..75, 22..44, 5..21
+                  if (alert60 && diffMin >= 45 && diffMin <= 75) {
+                      String key = "alert_60_" + slotKey + "_" + today;
+                      if (!prefs.getBoolean(key, false)) {
+                          prefs.edit().putBoolean(key, true).apply();
+                          showNotification(context,
+                              "⏰ ১ ঘন্টা আগে সতর্কতা",
+                              areaName + "তে আর ১ ঘন্টার মধ্যে " + rainType + " শুরু হতে পারে (" + hourStr + ")। ছাতা রাখুন!",
+                              10000 + notifIdBase, false);
+                      }
+                      return true;
+                  }
+
+                  if (alert30 && diffMin >= 22 && diffMin < 45) {
+                      String key = "alert_30_" + slotKey + "_" + today;
+                      if (!prefs.getBoolean(key, false)) {
+                          prefs.edit().putBoolean(key, true).apply();
+                          showNotification(context,
+                              "⚠️ ৩০ মিনিটে বৃষ্টি!",
+                              areaName + "তে আর ৩০ মিনিটে " + rainType + " শুরু হতে পারে। নিরাপদ আশ্রয় নিন!",
+                              20000 + notifIdBase, true);
+                      }
+                      return true;
+                  }
+
+                  if (alert15 && diffMin >= 5 && diffMin < 22) {
+                      String key = "alert_15_" + slotKey + "_" + today;
+                      if (!prefs.getBoolean(key, false)) {
+                          prefs.edit().putBoolean(key, true).apply();
+                          showNotification(context,
+                              "🚨 মাত্র ১৫ মিনিটে বৃষ্টি!",
+                              areaName + "তে মাত্র ১৫ মিনিটে " + rainType + " শুরু হতে পারে! এখনই ছাতা নিন!",
+                              30000 + notifIdBase, true);
+                      }
+                      return true;
+                  }
+
+                  return false;
+              }
+
+              private void showNotification(Context context, String title, String body,
+                                            int notificationId, boolean urgent) {
                   createNotificationChannel(context);
 
-                  Intent intent = context.getPackageManager()
+                  Intent launchIntent = context.getPackageManager()
                       .getLaunchIntentForPackage(context.getPackageName());
-                  if (intent != null) {
-                      intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  if (launchIntent != null) {
+                      launchIntent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                   }
 
                   PendingIntent pendingIntent = PendingIntent.getActivity(context, notificationId,
-                      intent != null ? intent : new Intent(),
+                      launchIntent != null ? launchIntent : new Intent(),
                       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-                  // Build notification WITHOUT default sound (we play TTS instead)
                   NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
                       .setSmallIcon(android.R.drawable.ic_dialog_alert)
                       .setContentTitle(title)
@@ -292,14 +371,10 @@ jobs:
                       .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
                       .setPriority(urgent ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
                       .setVibrate(urgent
-                          ? new long[]{0, 300, 100, 300, 100, 500, 200, 500}
+                          ? new long[]{0, 300, 100, 300, 100, 500}
                           : new long[]{0, 200, 100, 200})
                       .setAutoCancel(true)
                       .setContentIntent(pendingIntent);
-
-                  if (urgent) {
-                      builder.setFullScreenIntent(pendingIntent, true);
-                  }
 
                   NotificationManager manager = (NotificationManager)
                       context.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -307,7 +382,6 @@ jobs:
                       manager.notify(notificationId, builder.build());
                   }
 
-                  // Vibrate
                   if (urgent) {
                       Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
                       if (vibrator != null) {
@@ -320,71 +394,270 @@ jobs:
                       }
                   }
 
-                  // 🔊 Play Bengali TTS audio AUTOMATICALLY (no click needed!)
-                  playBanglaAlert(context, body);
+                  // Respect user audio toggle stored in CapacitorStorage (defaults to enabled)
+                  SharedPreferences prefs = context.getSharedPreferences(
+                      "CapacitorStorage", Context.MODE_PRIVATE);
+                  String audioPref = prefs.getString("jhori_native_audio_enabled", "true");
+                  if (!"false".equalsIgnoreCase(audioPref)) {
+                      playBanglaAlertSync(context, body, urgent);
+                  }
               }
 
-              // Play Google TTS Bengali audio at alarm volume
-              private void playBanglaAlert(Context context, String text) {
+              // 3-Tier Guaranteed Notification Voice Engine:
+              // Tier 1: Download Bengali Google TTS MP3 with proper User-Agent -> play local file
+              // Tier 2: Offline/Built-in Android Native TextToSpeech (bn-BD / bn-IN)
+              // Tier 3: Default system notification ringtone fallback (NEVER silent!)
+              private void playBanglaAlertSync(Context context, String text, boolean urgent) {
+                  PowerManager.WakeLock wakeLock = null;
+                  AudioManager audioManager = null;
+                  AudioFocusRequest focusRequest = null;
+                  boolean hasAudioFocus = false;
+                  int streamType = urgent ? AudioManager.STREAM_ALARM : AudioManager.STREAM_NOTIFICATION;
+                  int originalVolume = -1;
+                  boolean volumeChanged = false;
+
                   try {
-                      // Acquire WakeLock to keep device awake during audio playback
                       PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-                      PowerManager.WakeLock wakeLock = pm.newWakeLock(
-                          PowerManager.PARTIAL_WAKE_LOCK, "jhori:tts_playback");
-                      wakeLock.acquire(60 * 1000); // Max 60 seconds
-
-                      // Limit text to 200 chars for Google TTS
-                      String ttsText = text.length() > 200 ? text.substring(0, 200) : text;
-                      String encoded = java.net.URLEncoder.encode(ttsText, "UTF-8");
-                      String ttsUrl = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=bn&q=" + encoded;
-
-                      Log.d(TAG, "Playing TTS audio: " + ttsText.substring(0, Math.min(50, ttsText.length())) + "...");
-
-                      // Boost alarm volume to max
-                      AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-                      int originalVolume = audioManager.getStreamVolume(AudioManager.STREAM_ALARM);
-                      int maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM);
-                      audioManager.setStreamVolume(AudioManager.STREAM_ALARM, maxVolume, 0);
-
-                      MediaPlayer mediaPlayer = new MediaPlayer();
-
-                      // Use ALARM stream so it plays loud even in silent mode
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                          mediaPlayer.setAudioAttributes(
-                              new AudioAttributes.Builder()
-                                  .setUsage(AudioAttributes.USAGE_ALARM)
-                                  .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                  .build());
-                      } else {
-                          mediaPlayer.setAudioStreamType(AudioManager.STREAM_ALARM);
+                      if (pm != null) {
+                          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jhori:tts_playback");
+                          wakeLock.acquire(25L * 1000L);
                       }
 
-                      mediaPlayer.setDataSource(ttsUrl);
-                      mediaPlayer.prepareAsync();
+                      AudioAttributes audioAttrs = new AudioAttributes.Builder()
+                          .setUsage(urgent ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_NOTIFICATION)
+                          .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                          .build();
 
-                      mediaPlayer.setOnPreparedListener(mp -> {
-                          Log.d(TAG, "TTS audio prepared, playing now");
-                          mp.start();
-                      });
+                      audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+                      if (audioManager != null) {
+                          // Request transient audio focus so playback routes cleanly even over media/idle
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                              focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                                  .setAudioAttributes(audioAttrs)
+                                  .build();
+                              hasAudioFocus = audioManager.requestAudioFocus(focusRequest)
+                                  == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+                          } else {
+                              hasAudioFocus = audioManager.requestAudioFocus(
+                                  null, streamType, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                                  == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+                          }
 
+                          if (urgent) {
+                              originalVolume = audioManager.getStreamVolume(streamType);
+                              int maxVolume = audioManager.getStreamMaxVolume(streamType);
+                              int targetVolume = Math.max(originalVolume, (int) Math.round(maxVolume * 0.85));
+                              audioManager.setStreamVolume(streamType, targetVolume, 0);
+                              volumeChanged = true;
+                          }
+                      }
+
+                      String cleanSpeech = text.replaceAll("[।()]", " ").replaceAll("\\s+", " ").trim();
+                      if (cleanSpeech.length() > 180) cleanSpeech = cleanSpeech.substring(0, 180);
+
+                      boolean spoken = tryPlayGoogleTtsFile(context, cleanSpeech, audioAttrs, streamType);
+                      if (!spoken) {
+                          Log.w(TAG, "Tier 1 Google TTS unavailable; switching to Tier 2 Android Native TTS");
+                          spoken = tryPlayNativeAndroidTts(context, cleanSpeech, audioAttrs);
+                      }
+                      if (!spoken) {
+                          Log.w(TAG, "Tier 2 Native TTS unavailable; playing Tier 3 system notification tone");
+                          playFallbackTone(context, urgent);
+                      }
+                  } catch (Exception e) {
+                      Log.e(TAG, "TTS alert error: " + e.getMessage(), e);
+                  } finally {
+                      if (audioManager != null && hasAudioFocus) {
+                          try {
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+                                  audioManager.abandonAudioFocusRequest(focusRequest);
+                              } else {
+                                  audioManager.abandonAudioFocus(null);
+                              }
+                          } catch (Exception ignored) {}
+                      }
+                      if (audioManager != null && volumeChanged && originalVolume >= 0) {
+                          try {
+                              audioManager.setStreamVolume(streamType, originalVolume, 0);
+                          } catch (Exception ignored) {}
+                      }
+                      if (wakeLock != null && wakeLock.isHeld()) {
+                          try {
+                              wakeLock.release();
+                          } catch (Exception ignored) {}
+                      }
+                  }
+              }
+
+              private boolean tryPlayGoogleTtsFile(Context context, String ttsText, AudioAttributes audioAttrs, int streamType) {
+                  File tempMp3 = null;
+                  MediaPlayer mediaPlayer = null;
+                  HttpURLConnection conn = null;
+                  try {
+                      String encoded = URLEncoder.encode(ttsText, "UTF-8");
+                      String ttsUrl = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=bn&q=" + encoded;
+
+                      URL url = new URL(ttsUrl);
+                      conn = (HttpURLConnection) url.openConnection();
+                      conn.setRequestMethod("GET");
+                      conn.setConnectTimeout(4500);
+                      conn.setReadTimeout(4500);
+                      conn.setInstanceFollowRedirects(true);
+                      conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36");
+
+                      int status = conn.getResponseCode();
+                      if (status != 200) {
+                          Log.w(TAG, "Google TTS HTTP status: " + status);
+                          return false;
+                      }
+
+                      tempMp3 = new File(context.getCacheDir(), "jhori_alert_tts.mp3");
+                      try (InputStream in = conn.getInputStream();
+                           FileOutputStream out = new FileOutputStream(tempMp3)) {
+                          byte[] buf = new byte[4096];
+                          int n;
+                          while ((n = in.read(buf)) != -1) {
+                              out.write(buf, 0, n);
+                          }
+                      }
+
+                      if (!tempMp3.exists() || tempMp3.length() < 500) {
+                          Log.w(TAG, "Google TTS returned invalid/empty audio payload");
+                          return false;
+                      }
+
+                      final CountDownLatch doneLatch = new CountDownLatch(1);
+                      final AtomicBoolean playedOk = new AtomicBoolean(false);
+
+                      mediaPlayer = new MediaPlayer();
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          mediaPlayer.setAudioAttributes(audioAttrs);
+                      } else {
+                          mediaPlayer.setAudioStreamType(streamType);
+                      }
+                      mediaPlayer.setDataSource(tempMp3.getAbsolutePath());
                       mediaPlayer.setOnCompletionListener(mp -> {
-                          Log.d(TAG, "TTS audio playback complete");
-                          mp.release();
-                          // Restore original volume
-                          audioManager.setStreamVolume(AudioManager.STREAM_ALARM, originalVolume, 0);
-                          if (wakeLock.isHeld()) wakeLock.release();
+                          playedOk.set(true);
+                          doneLatch.countDown();
                       });
-
                       mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                          Log.e(TAG, "TTS MediaPlayer error: " + what + "/" + extra);
-                          mp.release();
-                          audioManager.setStreamVolume(AudioManager.STREAM_ALARM, originalVolume, 0);
-                          if (wakeLock.isHeld()) wakeLock.release();
+                          Log.e(TAG, "Local MP3 MediaPlayer error: " + what + "/" + extra);
+                          doneLatch.countDown();
                           return true;
                       });
+                      mediaPlayer.prepare();
+                      mediaPlayer.start();
 
+                      doneLatch.await(12, TimeUnit.SECONDS);
+                      return playedOk.get();
                   } catch (Exception e) {
-                      Log.e(TAG, "TTS audio playback error: " + e.getMessage(), e);
+                      Log.w(TAG, "Tier 1 Google TTS failed: " + e.getMessage());
+                      return false;
+                  } finally {
+                      if (conn != null) conn.disconnect();
+                      if (mediaPlayer != null) {
+                          try { if (mediaPlayer.isPlaying()) mediaPlayer.stop(); } catch (Exception ignored) {}
+                          try { mediaPlayer.release(); } catch (Exception ignored) {}
+                      }
+                      if (tempMp3 != null && tempMp3.exists()) {
+                          try { tempMp3.delete(); } catch (Exception ignored) {}
+                      }
+                  }
+              }
+
+              private boolean tryPlayNativeAndroidTts(Context context, String text, AudioAttributes audioAttrs) {
+                  final CountDownLatch initLatch = new CountDownLatch(1);
+                  final CountDownLatch speakLatch = new CountDownLatch(1);
+                  final AtomicBoolean ready = new AtomicBoolean(false);
+                  final AtomicBoolean spokenOk = new AtomicBoolean(false);
+                  final TextToSpeech[] ttsHolder = new TextToSpeech[1];
+
+                  try {
+                      ttsHolder[0] = new TextToSpeech(context.getApplicationContext(), status -> {
+                          if (status == TextToSpeech.SUCCESS) {
+                              ready.set(true);
+                          }
+                          initLatch.countDown();
+                      });
+
+                      if (!initLatch.await(3, TimeUnit.SECONDS) || !ready.get() || ttsHolder[0] == null) {
+                          return false;
+                      }
+
+                      TextToSpeech tts = ttsHolder[0];
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          tts.setAudioAttributes(audioAttrs);
+                      }
+
+                      Locale[] locales = new Locale[]{
+                          new Locale("bn", "BD"),
+                          new Locale("bn", "IN"),
+                          new Locale("bn")
+                      };
+                      boolean localeSet = false;
+                      for (Locale loc : locales) {
+                          int res = tts.setLanguage(loc);
+                          if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                              localeSet = true;
+                              break;
+                          }
+                      }
+                      if (!localeSet) {
+                          Log.w(TAG, "No Bengali language pack available in Android TTS");
+                          return false;
+                      }
+
+                      tts.setSpeechRate(0.95f);
+                      tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                          @Override
+                          public void onStart(String utteranceId) {}
+
+                          @Override
+                          public void onDone(String utteranceId) {
+                              spokenOk.set(true);
+                              speakLatch.countDown();
+                          }
+
+                          @Override
+                          public void onError(String utteranceId) {
+                              speakLatch.countDown();
+                          }
+                      });
+
+                      Bundle params = new Bundle();
+                      int queued = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "jhori_alert_utt");
+                      if (queued != TextToSpeech.SUCCESS) return false;
+
+                      speakLatch.await(12, TimeUnit.SECONDS);
+                      return spokenOk.get();
+                  } catch (Exception e) {
+                      Log.w(TAG, "Tier 2 Native TTS failed: " + e.getMessage());
+                      return false;
+                  } finally {
+                      if (ttsHolder[0] != null) {
+                          try { ttsHolder[0].stop(); } catch (Exception ignored) {}
+                          try { ttsHolder[0].shutdown(); } catch (Exception ignored) {}
+                      }
+                  }
+              }
+
+              private void playFallbackTone(Context context, boolean urgent) {
+                  try {
+                      Uri toneUri = RingtoneManager.getDefaultUri(
+                          urgent ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_NOTIFICATION);
+                      if (toneUri == null) {
+                          toneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                      }
+                      if (toneUri != null) {
+                          Ringtone ringtone = RingtoneManager.getRingtone(context, toneUri);
+                          if (ringtone != null) {
+                              ringtone.play();
+                              Thread.sleep(2500);
+                              ringtone.stop();
+                          }
+                      }
+                  } catch (Exception e) {
+                      Log.w(TAG, "Fallback tone error: " + e.getMessage());
                   }
               }
 
@@ -395,7 +668,6 @@ jobs:
                       channel.setDescription("বৃষ্টির আগে সতর্কতা নোটিফিকেশন");
                       channel.enableVibration(true);
                       channel.setVibrationPattern(new long[]{0, 300, 100, 300});
-                      // No default sound - we play TTS audio instead
                       channel.setSound(null, null);
 
                       NotificationManager manager = context.getSystemService(NotificationManager.class);
@@ -405,11 +677,14 @@ jobs:
                   }
               }
 
-              private String getRainType(double precip, int code) {
-                  if (code >= 95) return "বজ্রসহ ঝড়";
-                  if (precip >= 10) return "ভারী বৃষ্টি";
-                  if (precip >= 5) return "মাঝারি বৃষ্টি";
-                  if (precip >= 1) return "হালকা বৃষ্টি";
+              // Matches app.js & sw.js 1:1
+              private String getRainType(double precipMmH, int code) {
+                  if (code == 96 || code == 99) return "বজ্রসহ শিলাবৃষ্টি";
+                  if (code >= 95) return "বজ্রসহ ঝড়বৃষ্টি";
+                  if (precipMmH >= 10.0) return "অতি ভারী বৃষ্টি";
+                  if (code == 65 || code == 67 || code == 82 || precipMmH >= 5.0) return "ভারী বৃষ্টি";
+                  if (code == 63 || code == 81 || precipMmH >= 1.5) return "মাঝারি বৃষ্টি";
+                  if (code == 61 || code == 80 || precipMmH >= 0.4) return "হালকা বৃষ্টি";
                   return "গুঁড়ি গুঁড়ি বৃষ্টি";
               }
 
@@ -419,14 +694,15 @@ jobs:
                   int h = Integer.parseInt(hf.format(date));
 
                   String[] bangla = {"০","১","২","৩","৪","৫","৬","৭","৮","৯"};
-                  String num = "";
+                  StringBuilder num = new StringBuilder();
                   String hs = String.valueOf(h > 12 ? h - 12 : (h == 0 ? 12 : h));
                   for (char c : hs.toCharArray()) {
-                      num += bangla[c - '0'];
+                      num.append(bangla[c - '0']);
                   }
 
                   if (h == 0) return "রাত ১২টা";
-                  if (h < 6) return "রাত " + num + "টা";
+                  if (h < 4) return "রাত " + num + "টা";
+                  if (h < 6) return "ভোর " + num + "টা";
                   if (h < 12) return "সকাল " + num + "টা";
                   if (h == 12) return "দুপুর ১২টা";
                   if (h < 15) return "দুপুর " + num + "টা";
@@ -436,12 +712,13 @@ jobs:
               }
 
               private String httpGet(String urlStr) {
+                  HttpURLConnection conn = null;
                   try {
                       URL url = new URL(urlStr);
-                      HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                      conn = (HttpURLConnection) url.openConnection();
                       conn.setRequestMethod("GET");
-                      conn.setConnectTimeout(15000);
-                      conn.setReadTimeout(15000);
+                      conn.setConnectTimeout(12000);
+                      conn.setReadTimeout(12000);
 
                       int code = conn.getResponseCode();
                       if (code != 200) {
@@ -457,27 +734,31 @@ jobs:
                           sb.append(line);
                       }
                       reader.close();
-                      conn.disconnect();
                       return sb.toString();
-
                   } catch (Exception e) {
                       Log.e(TAG, "HTTP error: " + e.getMessage(), e);
                       return null;
+                  } finally {
+                      if (conn != null) conn.disconnect();
                   }
               }
 
               private void cleanOldAlertFlags(SharedPreferences prefs, String today) {
                   SharedPreferences.Editor editor = prefs.edit();
                   for (String key : prefs.getAll().keySet()) {
-                      if (key.startsWith("alert_") && !key.contains(today)) {
+                      if (key.startsWith("alert_") && !key.contains("_" + today)) {
                           editor.remove(key);
                       }
                   }
                   editor.apply();
               }
 
-              // Static method to schedule the repeating alarm
               public static void scheduleAlarm(Context context) {
+                  scheduleAlarm(context, 60L * 1000L);
+              }
+
+              // Doze-safe chained scheduling (replaces inexact setRepeating)
+              public static void scheduleAlarm(Context context, long delayMs) {
                   AlarmManager alarmManager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
                   if (alarmManager == null) return;
 
@@ -485,17 +766,24 @@ jobs:
                   PendingIntent pendingIntent = PendingIntent.getBroadcast(context, 0, intent,
                       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-                  // Fire every 15 minutes, starting 1 minute from now
-                  long startTime = System.currentTimeMillis() + 60 * 1000;
+                  long triggerAt = System.currentTimeMillis() + delayMs;
 
-                  alarmManager.setRepeating(
-                      AlarmManager.RTC_WAKEUP,
-                      startTime,
-                      ALARM_INTERVAL_MS,
-                      pendingIntent
-                  );
-
-                  Log.d(TAG, "Weather check alarm scheduled (every 15 min)");
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          if (alarmManager.canScheduleExactAlarms()) {
+                              alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent);
+                          } else {
+                              alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent);
+                          }
+                      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent);
+                      } else {
+                          alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent);
+                      }
+                      Log.d(TAG, "Next Doze-safe weather check scheduled in " + (delayMs / 1000) + "s");
+                  } catch (SecurityException se) {
+                      alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent);
+                  }
               }
 
               public static void cancelAlarm(Context context) {
@@ -512,7 +800,6 @@ jobs:
 
           # ============================================
           # 2. BootReceiver.java
-          #    Re-registers alarm after phone reboot
           # ============================================
           cat > "$JAVA_DIR/BootReceiver.java" << 'JAVAEOF'
           package com.jahidgittu.jhorialert;
@@ -526,14 +813,11 @@ jobs:
           public class BootReceiver extends BroadcastReceiver {
               @Override
               public void onReceive(Context context, Intent intent) {
-                  if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+                  if (intent != null && Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
                       Log.d("JhoriWeather", "Boot completed - re-scheduling weather alarm");
-
-                      // Check if user has a location saved
                       SharedPreferences prefs = context.getSharedPreferences(
                           "CapacitorStorage", Context.MODE_PRIVATE);
                       String location = prefs.getString("jhori_native_location", null);
-
                       if (location != null && !location.isEmpty()) {
                           WeatherCheckReceiver.scheduleAlarm(context);
                       }
@@ -543,16 +827,19 @@ jobs:
           JAVAEOF
 
           # ============================================
-          # 3. Upgrade MainActivity.java
-          #    Start alarm when app launches
+          # 3. MainActivity.java
+          #    Single combined permission request (no Android 13+ race),
+          #    version-gated WebView cache clear (preserves offline cache)
           # ============================================
           cat > "$JAVA_DIR/MainActivity.java" << 'JAVAEOF'
           package com.jahidgittu.jhorialert;
 
+          import android.Manifest;
+          import android.content.SharedPreferences;
+          import android.content.pm.PackageInfo;
+          import android.content.pm.PackageManager;
           import android.os.Build;
           import android.os.Bundle;
-          import android.Manifest;
-          import android.content.pm.PackageManager;
           import android.util.Log;
 
           import androidx.core.app.ActivityCompat;
@@ -560,106 +847,142 @@ jobs:
 
           import com.getcapacitor.BridgeActivity;
 
+          import java.util.ArrayList;
+          import java.util.List;
+
           public class MainActivity extends BridgeActivity {
-              private static final int NOTIFICATION_PERMISSION_CODE = 1001;
-              private static final int LOCATION_PERMISSION_CODE = 1002;
+              private static final int COMBINED_PERMISSION_CODE = 1001;
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
 
-                  // Clear WebView cache on startup so updated APKs immediately show newest UI
+                  // Allow automatic voice alert playback inside Android WebView without requiring a fresh tap
                   try {
                       if (this.bridge != null && this.bridge.getWebView() != null) {
-                          this.bridge.getWebView().clearCache(true);
+                          this.bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
                       }
                   } catch (Exception ignored) {}
 
-                  // Request notification permission (Android 13+)
+                  // Clear WebView cache ONLY when app version updates (preserves offline cache on normal starts)
+                  try {
+                      SharedPreferences meta = getSharedPreferences("JhoriMeta", MODE_PRIVATE);
+                      PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+                      long currentVer = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                          ? pInfo.getLongVersionCode()
+                          : pInfo.versionCode;
+                      long lastVer = meta.getLong("last_cleared_version", -1L);
+                      if (lastVer != currentVer && this.bridge != null && this.bridge.getWebView() != null) {
+                          this.bridge.getWebView().clearCache(true);
+                          meta.edit().putLong("last_cleared_version", currentVer).apply();
+                          Log.d("JhoriWeather", "Cleared WebView cache after update to versionCode " + currentVer);
+                      }
+                  } catch (Exception ignored) {}
+
+                  // Combine all runtime permissions into ONE request (prevents Android dialog cancellation race)
+                  List<String> needed = new ArrayList<>();
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                      if (ContextCompat.checkSelfPermission(this,
-                              Manifest.permission.POST_NOTIFICATIONS)
+                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
                               != PackageManager.PERMISSION_GRANTED) {
-                          ActivityCompat.requestPermissions(this,
-                              new String[]{Manifest.permission.POST_NOTIFICATIONS},
-                              NOTIFICATION_PERMISSION_CODE);
+                          needed.add(Manifest.permission.POST_NOTIFICATIONS);
                       }
                   }
-
-                  // Request location permission for GPS
-                  if (ContextCompat.checkSelfPermission(this,
-                          Manifest.permission.ACCESS_FINE_LOCATION)
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
                           != PackageManager.PERMISSION_GRANTED) {
-                      ActivityCompat.requestPermissions(this,
-                          new String[]{
-                              Manifest.permission.ACCESS_FINE_LOCATION,
-                              Manifest.permission.ACCESS_COARSE_LOCATION
-                          },
-                          LOCATION_PERMISSION_CODE);
+                      needed.add(Manifest.permission.ACCESS_FINE_LOCATION);
+                      needed.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+                  }
+                  if (!needed.isEmpty()) {
+                      ActivityCompat.requestPermissions(
+                          this,
+                          needed.toArray(new String[0]),
+                          COMBINED_PERMISSION_CODE
+                      );
                   }
 
-                  // Start background weather checking alarm
                   WeatherCheckReceiver.scheduleAlarm(this);
-                  Log.d("JhoriWeather", "App started - weather alarm activated");
+                  Log.d("JhoriWeather", "App started - Doze-safe weather alarm activated");
               }
           }
           JAVAEOF
 
-          echo "✅ Java files created successfully"
+          echo "✅ Enterprise Java native files created successfully"
 
-      - name: Configure Android Manifest & Permissions
+      - name: Configure Android Manifest & Permissions (Idempotent)
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          set -euo pipefail
+          node << 'NODEEOF'
+          const fs = require('fs');
+          const manifestPath = 'android/app/src/main/AndroidManifest.xml';
+          let xml = fs.readFileSync(manifestPath, 'utf8');
 
-          # Add required permissions before <application> tag
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET" />\
-          <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\
-          <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\
-          <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\
-          <uses-permission android:name="android.permission.VIBRATE" />\
-          <uses-permission android:name="android.permission.WAKE_LOCK" />\
-          <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\
-          <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />\
-          <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\
-          <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\
-          \n    <application|' "$MANIFEST"
+          const permissions = [
+            'android.permission.INTERNET',
+            'android.permission.ACCESS_FINE_LOCATION',
+            'android.permission.ACCESS_COARSE_LOCATION',
+            'android.permission.RECEIVE_BOOT_COMPLETED',
+            'android.permission.VIBRATE',
+            'android.permission.WAKE_LOCK',
+            'android.permission.POST_NOTIFICATIONS',
+            'android.permission.SCHEDULE_EXACT_ALARM'
+          ];
 
-          # Add receivers inside <application> tag (before </application>)
-          sed -i 's|</application>|\
-          \n        <!-- Weather Check Alarm Receiver -->\
-          \n        <receiver android:name=".WeatherCheckReceiver"\
-          \n            android:enabled="true"\
-          \n            android:exported="false" />\
-          \n\
-          \n        <!-- Boot Receiver - restart alarm after reboot -->\
-          \n        <receiver android:name=".BootReceiver"\
-          \n            android:enabled="true"\
-          \n            android:exported="true">\
-          \n            <intent-filter>\
-          \n                <action android:name="android.intent.action.BOOT_COMPLETED" />\
-          \n            </intent-filter>\
-          \n        </receiver>\
-          \n\
-          \n    </application>|' "$MANIFEST"
+          const toInject = permissions
+            .filter(p => !xml.includes(`android:name="${p}"`))
+            .map(p => `    <uses-permission android:name="${p}" />`)
+            .join('\n');
 
-          echo "✅ AndroidManifest.xml configured"
-          cat "$MANIFEST"
+          if (toInject) {
+            xml = xml.replace(/<application\b/, `${toInject}\n\n    <application`);
+          }
+
+          // Android 11+ (API 30+) package visibility for built-in TextToSpeech fallback engine
+          if (!xml.includes('android.intent.action.TTS_SERVICE')) {
+            const ttsQueries = [
+              '    <queries>',
+              '        <intent>',
+              '            <action android:name="android.intent.action.TTS_SERVICE" />',
+              '        </intent>',
+              '    </queries>'
+            ].join('\n');
+            xml = xml.replace(/<application\b/, `${ttsQueries}\n\n    <application`);
+          }
+
+          if (!xml.includes('android:name=".WeatherCheckReceiver"')) {
+            const receivers = [
+              '',
+              '        <!-- Weather Check Alarm Receiver -->',
+              '        <receiver android:name=".WeatherCheckReceiver"',
+              '            android:enabled="true"',
+              '            android:exported="false" />',
+              '',
+              '        <!-- Boot Receiver - restart alarm after reboot -->',
+              '        <receiver android:name=".BootReceiver"',
+              '            android:enabled="true"',
+              '            android:exported="true">',
+              '            <intent-filter>',
+              '                <action android:name="android.intent.action.BOOT_COMPLETED" />',
+              '            </intent-filter>',
+              '        </receiver>',
+              '',
+              '    </application>'
+            ].join('\n');
+            xml = xml.replace('</application>', receivers);
+          }
+
+          fs.writeFileSync(manifestPath, xml, 'utf8');
+          console.log('✅ AndroidManifest.xml configured cleanly without duplicate permissions');
+          NODEEOF
+          cat android/app/src/main/AndroidManifest.xml
 
       - name: Process App Icon
         run: |
-          # Install ImageMagick for icon resizing
+          set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
 
           RES_DIR="android/app/src/main/res"
+          mkdir -p "$RES_DIR/mipmap-mdpi" "$RES_DIR/mipmap-hdpi" "$RES_DIR/mipmap-xhdpi" "$RES_DIR/mipmap-xxhdpi" "$RES_DIR/mipmap-xxxhdpi" "$RES_DIR/mipmap-anydpi-v26"
 
-          # Create mipmap directories
-          mkdir -p "$RES_DIR/mipmap-mdpi"
-          mkdir -p "$RES_DIR/mipmap-hdpi"
-          mkdir -p "$RES_DIR/mipmap-xhdpi"
-          mkdir -p "$RES_DIR/mipmap-xxhdpi"
-          mkdir -p "$RES_DIR/mipmap-xxxhdpi"
-
-          # Resize icon to all Android mipmap sizes
           convert icon.jpg -resize 48x48   "$RES_DIR/mipmap-mdpi/ic_launcher.png"
           convert icon.jpg -resize 48x48   "$RES_DIR/mipmap-mdpi/ic_launcher_round.png"
           convert icon.jpg -resize 72x72   "$RES_DIR/mipmap-hdpi/ic_launcher.png"
@@ -671,8 +994,6 @@ jobs:
           convert icon.jpg -resize 192x192 "$RES_DIR/mipmap-xxxhdpi/ic_launcher.png"
           convert icon.jpg -resize 192x192 "$RES_DIR/mipmap-xxxhdpi/ic_launcher_round.png"
 
-          # Also create foreground for adaptive icons
-          mkdir -p "$RES_DIR/mipmap-anydpi-v26"
           cat > "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" << 'XMLEOF'
           <?xml version="1.0" encoding="utf-8"?>
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
@@ -680,20 +1001,15 @@ jobs:
               <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
           </adaptive-icon>
           XMLEOF
-
           cp "$RES_DIR/mipmap-anydpi-v26/ic_launcher.xml" "$RES_DIR/mipmap-anydpi-v26/ic_launcher_round.xml"
 
-          # Create foreground icons (slightly larger for adaptive padding)
           convert icon.jpg -resize 108x108 "$RES_DIR/mipmap-mdpi/ic_launcher_foreground.png"
           convert icon.jpg -resize 162x162 "$RES_DIR/mipmap-hdpi/ic_launcher_foreground.png"
           convert icon.jpg -resize 216x216 "$RES_DIR/mipmap-xhdpi/ic_launcher_foreground.png"
           convert icon.jpg -resize 324x324 "$RES_DIR/mipmap-xxhdpi/ic_launcher_foreground.png"
           convert icon.jpg -resize 432x432 "$RES_DIR/mipmap-xxxhdpi/ic_launcher_foreground.png"
 
-          # Remove Capacitor's default background color file to avoid duplicates
           rm -f "$RES_DIR/values/ic_launcher_background.xml"
-
-          # Write background color resource (overwrite, not append)
           cat > "$RES_DIR/values/colors.xml" << 'XMLEOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
@@ -703,36 +1019,45 @@ jobs:
 
           echo "✅ App icons processed for all Android densities"
 
-      - name: Sync & Build with Permanent Keystore
+      - name: Sync & Configure Release Signing (Secret-First)
         run: |
-          # Set Bengali app name
+          set -euo pipefail
           sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">ঝড়ি এলার্ট<\/string>/g' android/app/src/main/res/values/strings.xml || true
 
-          # Sync web assets to Android
           npx cap sync android
 
-          # Copy committed permanent keystore
           mkdir -p android/app
-          if [ -f "keystore/jhori-release.keystore" ]; then
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/app/jhori-release.keystore
+            echo "✅ Loaded release keystore securely from GitHub Secrets"
+          elif [ -f "keystore/jhori-release.keystore" ]; then
             cp keystore/jhori-release.keystore android/app/jhori-release.keystore
-            echo "✅ Permanent keystore copied to android/app/jhori-release.keystore"
+            echo "::warning::Using repository keystore fallback. Migrate keystore to GitHub Secrets (KEYSTORE_BASE64, KEYSTORE_STORE_PASSWORD, KEYSTORE_KEY_ALIAS, KEYSTORE_KEY_PASSWORD) for stronger security."
           else
-            echo "⚠️ Keystore not found in keystore/ directory!"
+            echo "::error::Release keystore missing! Set KEYSTORE_BASE64 secret or restore keystore/jhori-release.keystore."
+            exit 1
           fi
 
-          # Patch android/app/build.gradle with permanent signing config
-          cat > patch_gradle.js << 'EOF'
+          node << 'NODEEOF'
           const fs = require('fs');
           const file = 'android/app/build.gradle';
           let content = fs.readFileSync(file, 'utf8');
+
+          const storePassword = process.env.KEYSTORE_STORE_PASSWORD || 'jhorialert2026';
+          const keyAlias = process.env.KEYSTORE_KEY_ALIAS || 'jhorialert';
+          const keyPassword = process.env.KEYSTORE_KEY_PASSWORD || 'jhorialert2026';
+          const appVersion = process.env.APP_VERSION || '2.5.0';
+          const runNumber = process.env.RUN_NUMBER || '1';
+
+          const escapeGroovy = (v) => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
           const signingBlock = [
             '    signingConfigs {',
             '        release {',
             '            storeFile file("jhori-release.keystore")',
-            '            storePassword "jhorialert2026"',
-            '            keyAlias "jhorialert"',
-            '            keyPassword "jhorialert2026"',
+            `            storePassword "${escapeGroovy(storePassword)}"`,
+            `            keyAlias "${escapeGroovy(keyAlias)}"`,
+            `            keyPassword "${escapeGroovy(keyPassword)}"`,
             '        }',
             '    }'
           ].join('\n');
@@ -742,27 +1067,25 @@ jobs:
           }
 
           content = content.replace(/buildTypes\s*\{[\s\S]*?release\s*\{/, (m) => {
+            if (m.includes('signingConfig signingConfigs.release')) return m;
             return m + '\n            signingConfig signingConfigs.release';
           });
 
-          if (process.env.RUN_NUMBER) {
-            content = content.replace(/versionCode\s+\d+/, 'versionCode ' + process.env.RUN_NUMBER);
-            content = content.replace(/versionName\s+["'][^"']+["']/, 'versionName "2.4.0");
-            console.log('✅ Updated versionCode to ' + process.env.RUN_NUMBER + ' and versionName to 1.0.' + process.env.RUN_NUMBER);
-          }
+          content = content.replace(/versionCode\s+\d+/, `versionCode ${runNumber}`);
+          content = content.replace(/versionName\s+["'][^"']+["']/, `versionName "${appVersion}"`);
 
-          fs.writeFileSync(file, content);
-          console.log('✅ Injected permanent signingConfigs into android/app/build.gradle');
-          EOF
-
-          node patch_gradle.js
-          rm -f patch_gradle.js
+          fs.writeFileSync(file, content, 'utf8');
+          console.log(`✅ Updated build.gradle: versionCode=${runNumber}, versionName=${appVersion}`);
+          NODEEOF
         env:
           RUN_NUMBER: ${{ github.run_number }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_STORE_PASSWORD: ${{ secrets.KEYSTORE_STORE_PASSWORD }}
+          KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
 
       - name: Configure Gradle & Repositories
         run: |
-          # Set connection timeouts and retry options in gradle.properties
           mkdir -p ~/.gradle
           cat > ~/.gradle/gradle.properties << 'PROPS'
           org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
@@ -772,37 +1095,35 @@ jobs:
           org.gradle.internal.http.connectionTimeout=120000
           PROPS
 
-      - name: Build Android Release APK
+      - name: Build Signed Android Release APK (Fail-Fast)
         run: |
+          set -euo pipefail
           cd android
           chmod +x gradlew
-          # Retry up to 3 times in case of Maven rate limits (HTTP 429)
-          for i in 1 2 3; do
-            echo "Attempt $i: Building Android APK..."
-            ./gradlew assembleRelease --no-daemon --stacktrace && break || {
-              echo "Attempt $i failed, waiting 20s before retry..."
-              sleep 20
-            }
-          done
-          # Fallback to assembleDebug if release failed
-          if [ ! -f "app/build/outputs/apk/release/app-release.apk" ] && [ ! -f "app/build/outputs/apk/release/app-release-unsigned.apk" ]; then
-            echo "Release APK not found, building debug fallback..."
-            ./gradlew assembleDebug --no-daemon --stacktrace || true
-          fi
 
-      - name: Copy & Prepare APK Artifact
-        run: |
-          mkdir -p output
-          if [ -f "android/app/build/outputs/apk/release/app-release.apk" ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk output/Jhori-Alert.apk
-            echo "✅ Copied release APK to output/Jhori-Alert.apk"
-          elif [ -f "android/app/build/outputs/apk/release/app-release-unsigned.apk" ]; then
-            cp android/app/build/outputs/apk/release/app-release-unsigned.apk output/Jhori-Alert.apk
-            echo "✅ Copied unsigned release APK to output/Jhori-Alert.apk"
-          else
-            cp android/app/build/outputs/apk/debug/app-debug.apk output/Jhori-Alert.apk
-            echo "✅ Copied debug APK to output/Jhori-Alert.apk"
+          BUILD_OK=0
+          for i in 1 2 3; do
+            echo "Attempt $i: Building Signed Release APK..."
+            if ./gradlew assembleRelease --no-daemon --stacktrace; then
+              BUILD_OK=1
+              break
+            fi
+            echo "Attempt $i failed, waiting 20s before retry..."
+            sleep 20
+          done
+
+          if [ "$BUILD_OK" -ne 1 ] || [ ! -s "app/build/outputs/apk/release/app-release.apk" ]; then
+            echo "::error::Signed Release APK build failed! Refusing to publish an unsigned or debug APK."
+            exit 1
           fi
+          echo "✅ Signed Release APK built successfully"
+
+      - name: Copy & Verify APK Artifact
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          cp android/app/build/outputs/apk/release/app-release.apk output/Jhori-Alert.apk
+          ls -lh output/Jhori-Alert.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -814,124 +1135,118 @@ jobs:
       - name: Publish to Public Release Repository (Jhori-Alert-App)
         continue-on-error: true
         run: |
-          node -e "
-            const fs = require('fs');
-            const token = process.env.PUBLIC_TOKEN;
-            const repo = 'JahidGittu/Jhori-Alert-App';
-            const apkPath = 'output/Jhori-Alert.apk';
-            const runNum = process.env.RUN_NUMBER || '1';
-            const commitSha = process.env.COMMIT_SHA ? process.env.COMMIT_SHA.substring(0, 7) : 'main';
+          node << 'NODEEOF'
+          const fs = require('fs');
+          const token = process.env.PUBLIC_TOKEN;
+          const repo = 'JahidGittu/Jhori-Alert-App';
+          const apkPath = 'output/Jhori-Alert.apk';
+          const appVersion = process.env.APP_VERSION || '2.5.0';
+          const runNum = process.env.RUN_NUMBER || '1';
+          const commitSha = process.env.COMMIT_SHA ? process.env.COMMIT_SHA.substring(0, 7) : 'main';
 
-            if (!token) {
-              console.log('PUBLIC_REPO_TOKEN secret is not set.');
-              process.exit(0);
+          if (!token) {
+            console.log('PUBLIC_REPO_TOKEN secret is not set; skipping public mirror.');
+            process.exit(0);
+          }
+
+          async function run() {
+            const headers = {
+              'Authorization': 'token ' + token,
+              'User-Agent': 'Jhori-Alert-Publisher',
+              'Accept': 'application/vnd.github.v3+json'
+            };
+
+            let release = null;
+            try {
+              const res = await fetch('https://api.github.com/repos/' + repo + '/releases/tags/latest', { headers });
+              if (res.ok) release = await res.json();
+            } catch (e) {}
+
+            const releaseName = `🌧️ ঝড়ি এলার্ট (Jhori Alert) v${appVersion} - Build #${runNum}`;
+            const releaseBody = [
+              `## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v${appVersion} - অফিশিয়াল রিলিজ (Build #${runNum})`,
+              '',
+              '✅ **সরাসরি APK ডাউনলোড:**',
+              'নিচের **`Jhori-Alert.apk`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!',
+              '',
+              '---',
+              `### 🌟 v${appVersion} এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:`,
+              '- 🎯 **একক কেন্দ্রীয় মেটিওরোলজি ইঞ্জিন:** হিরো কার্ড, রেইন মিটার, আওয়ারলি, ২৪ ঘণ্টার টাইমলাইন, ৪-স্লট কার্ড ও এলার্ট ব্যানারে ১০০% সামঞ্জস্যপূর্ণ তথ্য',
+              '- ⏱️ **১৫-মিনিট প্রিসিশন ও Doze-সেফ ব্যাকগ্রাউন্ড এলার্ট:** মধ্যরাত (১০:৩০–১২:০০) সহ ২৪/৭ নিরবচ্ছিন্ন ১৫/৩০/৬০ মিনিটের আগাম সতর্কতা',
+              '- 🌅 **আসল সূর্যোদয় ও সূর্যাস্ত ভিত্তিক দিন/রাত:** Open-Meteo `is_day` এবং `Asia/Dhaka` টাইমজোন-নিরপেক্ষ নির্ভুল সময় হিসাব',
+              '- 🔊 **পরিশুদ্ধ বাংলা ভয়েস বুলেটিন:** সঠিক দশমিক উচ্চারণ, WebView-সেফ ফলব্যাক ও পার্সিস্টেন্ট অডিও সেটিংস',
+              '- 🛡️ **নিরাপদ অফলাইন ক্যাশ ও নির্ভরযোগ্য ইন-অ্যাপ আপডেট চেকার**',
+              '',
+              '---',
+              '### 📦 বিল্ড তথ্য:',
+              `- 🚀 **ভার্সন:** v${appVersion} (Build #${runNum})`,
+              `- 📦 **কমিট:** ${commitSha}`,
+              '- 📱 **অ্যাপ্লিকেশন আইডি:** com.jahidgittu.jhorialert'
+            ].join('\n');
+
+            if (!release) {
+              const createRes = await fetch('https://api.github.com/repos/' + repo + '/releases', {
+                method: 'POST',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  tag_name: 'latest',
+                  target_commitish: 'main',
+                  name: releaseName,
+                  body: releaseBody,
+                  draft: false,
+                  prerelease: false,
+                  make_latest: 'true'
+                })
+              });
+              if (!createRes.ok) {
+                console.error('Failed to create release:', createRes.status, await createRes.text());
+                return;
+              }
+              release = await createRes.json();
+            } else {
+              await fetch('https://api.github.com/repos/' + repo + '/releases/' + release.id, {
+                method: 'PATCH',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: releaseName, body: releaseBody })
+              });
             }
 
-            async function run() {
-              const headers = {
+            if (release.assets && release.assets.length > 0) {
+              for (const asset of release.assets) {
+                if (asset.name === 'Jhori-Alert.apk') {
+                  await fetch('https://api.github.com/repos/' + repo + '/releases/assets/' + asset.id, {
+                    method: 'DELETE',
+                    headers
+                  });
+                }
+              }
+            }
+
+            const uploadUrl = release.upload_url.split('{')[0] + '?name=Jhori-Alert.apk';
+            const fileData = fs.readFileSync(apkPath);
+            const uploadRes = await fetch(uploadUrl, {
+              method: 'POST',
+              headers: {
                 'Authorization': 'token ' + token,
                 'User-Agent': 'Jhori-Alert-Publisher',
-                'Accept': 'application/vnd.github.v3+json'
-              };
+                'Content-Type': 'application/vnd.android.package-archive',
+                'Content-Length': fileData.length
+              },
+              body: fileData
+            });
 
-              console.log('Fetching existing releases from ' + repo + '...');
-              let release = null;
-              try {
-                const res = await fetch('https://api.github.com/repos/' + repo + '/releases/tags/latest', { headers });
-                if (res.ok) {
-                  release = await res.json();
-                  console.log('Found existing release ID:', release.id);
-                }
-              } catch (e) {
-                console.log('No existing latest release found.');
-              }
-
-              const releaseName = '🌧️ ঝড়ি এলার্ট (Jhori Alert) v2.4.0 - Build #' + runNum;
-              const releaseBody = '## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v2.4.0 - অফিশিয়াল রিলিজ (Build #' + runNum + ')\n\n' +
-                '✅ **সরাসরি APK ডাউনলোড:**\nনিচের **`Jhori-Alert.apk`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!\n\n' +
-                '---\n### 🌟 v2.4.0 এর আকর্ষণীয় নতুন ফিচারসমূহ:\n' +
-                '- 🚀 **অটোনোমাস লাইভ ওয়েদার ইঞ্জিন:** আন্তর্জাতিক ০–৯৯ WMO আবহাওয়া কোড সমন্বিত সম্পূর্ণ স্বয়ংক্রিয় লাইভ ওয়েদার প্রসেসিং\n' +
-                '- ⚡ **৩ মিনিট পর পর লাইভ স্যাটেলাইট রিফ্রেশ:** দ্রুততম সময়ে বৃষ্টি শুরু বা থামার সাথে সাথেই অ্যাপে নিখুঁত লাইভ স্ট্যাটাস আপডেট\n' +
-                '- 📱 **অ্যাপে প্রবেশ করলেই ইনস্ট্যান্ট অটো-রিফ্রেশ:** ব্যাকগ্রাউন্ড বা স্ক্রিন আনলক হওয়ার সাথে সাথে নতুন রাডার ডাটা সিঙ্ক\n' +
-                '- 🌧️ **স্মার্ট ইন্টারমিটেন্ট রেইন ডিটেকশন:** থেমে থেমে গুঁড়ি গুঁড়ি বা হঠাৎ ভারী বৃষ্টি বাস্তবসম্মতভাবে লাইভ প্রদর্শন\n' +
-                '- 🔊 **ন্যাচারাল বাংলা ভয়েস বুলেটিন:** মানুষের মতো স্বাভাবিক বাংলা কণ্ঠে সম্পূর্ণ আবহাওয়ার অডিও বুলেটিন\n' +
-                '- ⏰ **১৫/৩০/৬০ মিনিট ব্যাকগ্রাউন্ড নোটিফিকেশন:** বৃষ্টি শুরুর সুনির্দিষ্ট সময়ে এলার্ট ও ভাইব্রেশন\n' +
-                '- 📶 **১০০% অফলাইন সাপোর্ট ও বিদ্যুৎগতি পারফরম্যান্স**\n\n' +
-                '---\n### 📦 বিল্ড তথ্য:\n- 🚀 **ভার্সন:** v2.4.0 (Build #' + runNum + ')\n- 📦 **কম্যিট:** ' + commitSha + '\n- 📱 **অ্যাপ্লিকেশন আইডি:** com.jahidgittu.jhorialert';
-
-              if (!release) {
-                console.log('Creating new release in ' + repo + '...');
-                const createRes = await fetch('https://api.github.com/repos/' + repo + '/releases', {
-                  method: 'POST',
-                  headers: { ...headers, 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    tag_name: 'latest',
-                    target_commitish: 'main',
-                    name: releaseName,
-                    body: releaseBody,
-                    draft: false,
-                    prerelease: false,
-                    make_latest: 'true'
-                  })
-                });
-
-                if (!createRes.ok) {
-                  const errText = await createRes.text();
-                  console.error('Failed to create release:', createRes.status, errText);
-                  return;
-                }
-                release = await createRes.json();
-                console.log('Successfully created release ID:', release.id);
-              } else {
-                console.log('Updating release info for ID:', release.id);
-                await fetch('https://api.github.com/repos/' + repo + '/releases/' + release.id, {
-                  method: 'PATCH',
-                  headers: { ...headers, 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    name: releaseName,
-                    body: releaseBody
-                  })
-                });
-              }
-
-              // Delete previous APK asset if it exists
-              if (release.assets && release.assets.length > 0) {
-                for (const asset of release.assets) {
-                  if (asset.name === 'Jhori-Alert.apk') {
-                    console.log('Deleting previous asset:', asset.id);
-                    await fetch('https://api.github.com/repos/' + repo + '/releases/assets/' + asset.id, {
-                      method: 'DELETE',
-                      headers
-                    });
-                  }
-                }
-              }
-
-              // Upload APK asset
-              const uploadUrl = release.upload_url.split('{')[0] + '?name=Jhori-Alert.apk';
-              console.log('Uploading fresh APK binary to:', uploadUrl);
-              const fileData = fs.readFileSync(apkPath);
-              const uploadRes = await fetch(uploadUrl, {
-                method: 'POST',
-                headers: {
-                  'Authorization': 'token ' + token,
-                  'User-Agent': 'Jhori-Alert-Publisher',
-                  'Content-Type': 'application/vnd.android.package-archive',
-                  'Content-Length': fileData.length
-                },
-                body: fileData
-              });
-
-              if (uploadRes.ok) {
-                console.log('🎉 Jhori-Alert.apk published successfully to public repository!');
-              } else {
-                const err = await uploadRes.text();
-                console.error('Upload failed with code:', uploadRes.status, err);
-              }
+            if (uploadRes.ok) {
+              console.log('🎉 Jhori-Alert.apk published successfully to public repository!');
+            } else {
+              console.error('Upload failed:', uploadRes.status, await uploadRes.text());
             }
+          }
 
-            run().catch(e => console.error('Execution error:', e));
-          "
+          run().catch(e => {
+            console.error('Execution error:', e);
+            process.exit(1);
+          });
+          NODEEOF
         env:
           PUBLIC_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
           RUN_NUMBER: ${{ github.run_number }}
@@ -941,18 +1256,16 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "ঝড়ি এলার্ট (Jhori Alert) v2.4.0 - Android APK"
+          name: "ঝড়ি এলার্ট (Jhori Alert) v2.5.0 - Build #${{ github.run_number }}"
           body: |
-            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v2.4.0 - সর্বশেষ APK (Build #${{ github.run_number }})
-            
-            ### 🌟 v2.4.0 এর আকর্ষণীয় নতুন ফিচারসমূহ:
-            - 🚀 **অটোনোমাস লাইভ ওয়েদার ইঞ্জিন:** আন্তর্জাতিক ০–৯৯ WMO আবহাওয়া কোড সমন্বিত সম্পূর্ণ স্বয়ংক্রিয় লাইভ ওয়েদার প্রসেসিং
-            - ⚡ **৩ মিনিট পর পর লাইভ স্যাটেলাইট রিফ্রেশ:** দ্রুততম সময়ে বৃষ্টি শুরু বা থামার সাথে সাথেই অ্যাপে নিখুঁত লাইভ স্ট্যাটাস আপডেট
-            - 📱 **অ্যাপে প্রবেশ করলেই ইনস্ট্যান্ট অটো-রিফ্রেশ:** ব্যাকগ্রাউন্ড বা স্ক্রিন আনলক হওয়ার সাথে সাথে নতুন রাডার ডাটা সিঙ্ক
-            - 🌧️ **স্মার্ট ইন্টারমিটেন্ট রেইন ডিটেকশন:** থেমে থেমে গুঁড়ি গুঁড়ি বা হঠাৎ ভারী বৃষ্টি বাস্তবসম্মতভাবে লাইভ প্রদর্শন
-            - 🔊 **ন্যাচারাল বাংলা ভয়েস বুলেটিন:** মানুষের মতো স্বাভাবিক বাংলা কণ্ঠে সম্পূর্ণ আবহাওয়ার অডিও বুলেটিন
-            - ⏰ **১৫/৩০/৬০ মিনিট ব্যাকগ্রাউন্ড নোটিফিকেশন:** বৃষ্টি শুরুর সুনির্দিষ্ট সময়ে এলার্ট ও ভাইব্রেশন
-            - 📶 **১০০% অফলাইন সাপোর্ট ও বিদ্যুৎগতি পারফরম্যান্স**
+            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v2.5.0 - সর্বশেষ APK (Build #${{ github.run_number }})
+
+            ### 🌟 v2.5.0 এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:
+            - 🎯 **একক কেন্দ্রীয় মেটিওরোলজি ইঞ্জিন:** হিরো কার্ড, রেইন মিটার, আওয়ারলি, ২৪ ঘণ্টার টাইমলাইন, ৪-স্লট কার্ড ও এলার্ট ব্যানারে ১০০% সামঞ্জস্যপূর্ণ তথ্য
+            - ⏱️ **১৫-মিনিট প্রিসিশন ও Doze-সেফ ব্যাকগ্রাউন্ড এলার্ট:** মধ্যরাত (১০:৩০–১২:০০) সহ ২৪/৭ নিরবচ্ছিন্ন ১৫/৩০/৬০ মিনিটের আগাম সতর্কতা
+            - 🌅 **আসল সূর্যোদয় ও সূর্যাস্ত ভিত্তিক দিন/রাত:** Open-Meteo `is_day` এবং `Asia/Dhaka` টাইমজোন-নিরপেক্ষ নির্ভুল সময় হিসাব
+            - 🔊 **পরিশুদ্ধ বাংলা ভয়েস বুলেটিন:** সঠিক দশমিক উচ্চারণ, WebView-সেফ ফলব্যাক ও পার্সিস্টেন্ট অডিও সেটিংস
+            - 🛡️ **নিরাপদ অফলাইন ক্যাশ ও নির্ভরযোগ্য ইন-অ্যাপ আপডেট চেকার**
           files: output/Jhori-Alert.apk
           draft: false
           prerelease: false
