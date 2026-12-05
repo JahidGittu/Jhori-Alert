@@ -1,10 +1,10 @@
 // ============================================
-// ঝড়ি এলার্ট (Jhori Alert) v2.5.0
-// এন্টারপ্রাইজ ইউনিফাইড ওয়েদার ইঞ্জিন ও অ্যাপ লজিক
+// ঝড়ি এলার্ট (Jhori Alert) v2.6.1
+// এন্টারপ্রাইজ সর্ব-ঋতু ইউনিফাইড ওয়েদার ইঞ্জিন ও অ্যাপ লজিক
 // ============================================
 
 // CI বিল্ডের সময় ইনজেক্ট করা মেটাডেটা
-const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.6.0';
+const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.6.1';
 const APP_BUILD_ID = '__BUILD_ID__';
 const APP_COMMIT_SHA = '__COMMIT_SHA__';
 
@@ -385,8 +385,9 @@ function classifyWeather({
         };
     }
 
-    // ৮. ঘন কুয়াশা ও শীতকালীন ভোরের কুয়াশা-ধোঁয়াশা (METAR visibility + dew-point পদার্থবিদ্যা)
-    if (cCode === 48 || (cVis !== null && cVis < 1000)) {
+    // ৮. ঘন কুয়াশা ও শীত/হেমন্তের ভোরের কুয়াশা-ধোঁয়াশা (METAR visibility + dew-point + তাপমাত্রা গার্ড)
+    // গ্রীষ্ম/বর্ষার ২৬–৩৮°C আর্দ্রতা বা ধূলিঝড়ে কখনোই মিথ্যা "কুয়াশা" ট্রিগার হবে না!
+    if (cCode === 48 || (cVis !== null && cVis < 1000 && (cHum === null || cHum >= 88) && (cTemp === null || cTemp <= 24))) {
         return {
             tier: 'fog',
             severity: 0,
@@ -401,7 +402,7 @@ function classifyWeather({
         };
     }
 
-    if (cCode === 45 || (cVis !== null && cVis < 3000 && cHum !== null && cHum >= 85)) {
+    if (cCode === 45 || (cVis !== null && cVis < 2500 && cHum !== null && cHum >= 90 && cTemp !== null && cTemp <= 23 && (dewSpread === null || dewSpread <= 1.8))) {
         return {
             tier: 'fog',
             severity: 0,
@@ -416,9 +417,10 @@ function classifyWeather({
         };
     }
 
-    // বাংলাদেশের ভোর/সকাল/রাতে কুয়াশা-ধোঁয়াশা (উচ্চ আর্দ্রতা + কম দৃশ্যমানতা; গ্রীষ্মের দুপুরে ট্রিগার হবে না)
-    const isRadiationMist = cVis !== null && cVis < 6000 && cHum !== null && cHum >= 90 && (dewSpread === null || dewSpread <= 1.8);
-    const isWinterDawnHaze = cVis !== null && cVis < 6000 && cHum !== null && cHum >= 82 && cTemp !== null && cTemp <= 22 && cHour !== null && (cHour < 9 || cHour >= 22);
+    // বাংলাদেশের শীত/হেমন্ত/বসন্তের ভোর/সকাল/রাতে কুয়াশা-ধোঁয়াশা (strict temp <= 23°C গার্ড — গ্রীষ্ম ও বর্ষায় ১০০% নিষ্ক্রিয়)
+    const isCoolEnoughForMist = cTemp !== null && cTemp <= 23;
+    const isRadiationMist = isCoolEnoughForMist && cVis !== null && cVis < 6000 && cHum !== null && cHum >= 90 && (dewSpread === null || dewSpread <= 1.8) && (cHour === null || cHour < 10 || cHour >= 21);
+    const isWinterDawnHaze = cTemp !== null && cTemp <= 22 && cVis !== null && cVis < 6000 && cHum !== null && cHum >= 82 && cHour !== null && (cHour < 9 || cHour >= 22);
     if (isRadiationMist || isWinterDawnHaze) {
         const mistDesc = isNight
             ? ((cHour !== null && cHour >= 4 && cHour < 7) ? 'হালকা কুয়াশাচ্ছন্ন ভোর' : 'হালকা কুয়াশাচ্ছন্ন রাত')
@@ -2469,7 +2471,10 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             fogSuffix = ' <strong>ঘন কুয়াশা</strong> থাকতে পারে, চলাচলে সতর্ক থাকুন।';
             spokenFog = ', পাশাপাশি ঘন কুয়াশা থাকতে পারে';
         } else if (hasMistOnly) {
-            fogSuffix = isNightSegment ? ' ভোরের দিকে হালকা কুয়াশা থাকতে পারে।' : ' সকালের প্রথমভাগে হালকা কুয়াশা থাকতে পারে।';
+            const isMorningSlot = seg.groupKey.includes('morning') || seg.groupKey.includes('predawn');
+            fogSuffix = isNightSegment
+                ? ' ভোরের দিকে হালকা কুয়াশা থাকতে পারে।'
+                : (isMorningSlot ? ' সকালের প্রথমভাগে হালকা কুয়াশা থাকতে পারে।' : ' হালকা কুয়াশা থাকতে পারে।');
             spokenFog = ', পাশাপাশি হালকা কুয়াশা থাকতে পারে';
         }
 
@@ -2495,8 +2500,12 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         audioScript += ' সামগ্রিক পরামর্শ: বৃষ্টির সময়ে বাইরে বের হলে সাথে ছাতা রাখার অনুরোধ করা হচ্ছে।';
     } else if (maxTemp24 >= 38 || maxFeels24 >= 43) {
         audioScript += ' সামগ্রিক পরামর্শ: তীব্র গরম ও তাপপ্রবাহের আশঙ্কা রয়েছে, প্রচুর পানি পান করুন এবং দুপুরের রোদ এড়িয়ে চলুন।';
-    } else if (minTemp24 <= 10 || anyDenseFog) {
+    } else if (minTemp24 <= 10 && anyDenseFog) {
         audioScript += ' সামগ্রিক পরামর্শ: তীব্র শীত ও ঘন কুয়াশা থাকতে পারে, পর্যাপ্ত গরম কাপড় পরুন এবং চলাচলে সতর্ক থাকুন।';
+    } else if (minTemp24 <= 10) {
+        audioScript += ' সামগ্রিক পরামর্শ: তীব্র শীত ও শৈত্যপ্রবাহের আশঙ্কা রয়েছে, পর্যাপ্ত গরম কাপড় পরুন।';
+    } else if (anyDenseFog) {
+        audioScript += ' সামগ্রিক পরামর্শ: ঘন কুয়াশায় দৃশ্যমানতা কম থাকতে পারে, যানবাহন ও চলাচলে সতর্ক থাকুন।';
     } else {
         audioScript += ' সামগ্রিকভাবে আবহাওয়া স্বাভাবিক ও শুষ্ক থাকবে।';
     }

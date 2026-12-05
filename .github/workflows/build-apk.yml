@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.6.0"
+  APP_VERSION: "2.6.1"
 
 jobs:
   build-apk:
@@ -1116,7 +1116,7 @@ jobs:
           const storePassword = process.env.KEYSTORE_STORE_PASSWORD || 'jhorialert2026';
           const keyAlias = process.env.KEYSTORE_KEY_ALIAS || 'jhorialert';
           const keyPassword = process.env.KEYSTORE_KEY_PASSWORD || 'jhorialert2026';
-          const appVersion = process.env.APP_VERSION || '2.6.0';
+          const appVersion = process.env.APP_VERSION || '2.6.1';
           const runNumber = process.env.RUN_NUMBER || '1';
 
           const escapeGroovy = (v) => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -1210,7 +1210,7 @@ jobs:
           const fs = require('fs');
           const token = process.env.PUBLIC_TOKEN;
           const repo = 'JahidGittu/Jhori-Alert-App';
-          const appVersion = process.env.APP_VERSION || '2.6.0';
+          const appVersion = process.env.APP_VERSION || '2.6.1';
           const apkFileName = `Jhori-Alert-v${appVersion}.apk`;
           const apkPath = `output/${apkFileName}`;
           const runNum = process.env.RUN_NUMBER || '1';
