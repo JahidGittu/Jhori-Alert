@@ -1,10 +1,10 @@
 // ============================================
-// ঝড়ি এলার্ট (Jhori Alert) v2.6.1
-// এন্টারপ্রাইজ সর্ব-ঋতু ইউনিফাইড ওয়েদার ইঞ্জিন ও অ্যাপ লজিক
+// ঝড়ি এলার্ট (Jhori Alert) v2.6.2
+// এন্টারপ্রাইজ সর্ব-ঋতু ইউনিফাইড ওয়েদার ইঞ্জিন ও প্রাকৃতিক বাংলা ভয়েস
 // ============================================
 
 // CI বিল্ডের সময় ইনজেক্ট করা মেটাডেটা
-const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.6.1';
+const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.6.2';
 const APP_BUILD_ID = '__BUILD_ID__';
 const APP_COMMIT_SHA = '__COMMIT_SHA__';
 
@@ -2420,11 +2420,13 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             anySignificantRain = true;
             const peakH = seg.hours[peakIdx];
             const precipNote = maxPrecip >= 0.1 ? ` (আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)` : '';
-            rainDescHtml = `বিশেষ করে <strong>${formatHourBanglaPossessive(peakH)} দিকে</strong> ${peakInfo.alertLabel}র আশঙ্কা রয়েছে${precipNote}।`;
-            spokenRain = `বিশেষ করে ${formatHourBanglaPossessive(peakH)} দিকে ${peakInfo.alertLabel}র আশঙ্কা রয়েছে`;
+            const genLabel = typeof toBengaliGenitive === 'function' ? toBengaliGenitive(peakInfo.alertLabel) : (peakInfo.alertLabel + 'র');
+            rainDescHtml = `বিশেষ করে <strong>${formatHourBanglaPossessive(peakH)} দিকে</strong> ${genLabel} আশঙ্কা রয়েছে${precipNote}।`;
+            spokenRain = `বিশেষ করে ${formatHourBanglaPossessive(peakH)} দিকে ${genLabel} আশঙ্কা রয়েছে`;
         } else if (peakInfo.severity >= 1) {
             if (peakInfo.severity >= 2 || maxProb >= 50) anySignificantRain = true;
             const intensity = peakInfo.alertLabel;
+            const genIntensity = typeof toBengaliGenitive === 'function' ? toBengaliGenitive(intensity) : (intensity + 'র');
             const precipNote = maxPrecip >= 0.4 ? ` (সর্বোচ্চ ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)` : '';
 
             if (activeRainIndices.length > 0 && activeRainIndices.length < seg.hours.length) {
@@ -2435,11 +2437,11 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
                     : `${formatHourBangla(firstH)} থেকে ${formatHourBanglaPossessive(lastH)} মধ্যে`;
 
                 if (activeRainIndices[0] >= 2) {
-                    rainDescHtml = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, <strong>${rangeStr} ${intensity}র</strong> সম্ভাবনা বেশি${precipNote}।`;
-                    spokenRain = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, ${rangeStr} ${intensity}র সম্ভাবনা বেশি রয়েছে`;
+                    rainDescHtml = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, <strong>${rangeStr} ${genIntensity}</strong> সম্ভাবনা বেশি${precipNote}।`;
+                    spokenRain = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, ${rangeStr} ${genIntensity} সম্ভাবনা বেশি রয়েছে`;
                 } else if (activeRainIndices[activeRainIndices.length - 1] <= seg.hours.length - 3) {
                     rainDescHtml = `<strong>${rangeStr} ${intensity}</strong> হতে পারে${precipNote}, পরবর্তীতে বৃষ্টি কমে আসবে।`;
-                    spokenRain = `${rangeStr} ${intensity} হতে পারে এবং পরবর্তীতে বৃষ্টি কমে আসবে`;
+                    spokenRain = `${rangeStr} ${intensity} হতে পারে, পরবর্তীতে বৃষ্টি কমে আসবে`;
                 } else {
                     rainDescHtml = `বিশেষ করে <strong>${rangeStr} ${intensity}</strong> হতে পারে${precipNote}।`;
                     spokenRain = `বিশেষ করে ${rangeStr} ${intensity} হতে পারে`;
@@ -2458,7 +2460,7 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             spokenRain = `বৃষ্টির সম্ভাবনা রয়েছে প্রায় ${toBanglaNumber(maxProb)} শতাংশ, তবে এখনো ভারী বর্ষণের নিশ্চিত আভাস নেই`;
         } else if (maxProb >= 30) {
             rainDescHtml = 'সামান্য বৃষ্টির সম্ভাবনা থাকলেও আবহাওয়া মূলত শুষ্ক থাকবে।';
-            spokenRain = 'সামান্য বৃষ্টির সম্ভাবনা থাকলেও আবহাওয়া মূলত শুষ্ক থাকবে';
+            spokenRain = 'সামান্য বৃষ্টির সম্ভাবনা থাকলেও, আবহাওয়া মূলত শুষ্ক থাকবে';
         } else {
             rainDescHtml = 'বৃষ্টির সম্ভাবনা নেই। আবহাওয়া শুষ্ক থাকবে।';
             spokenRain = 'বৃষ্টির সম্ভাবনা নেই, আবহাওয়া মূলত শুষ্ক থাকবে';
@@ -2476,13 +2478,13 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         let spokenFog = '';
         if (hasDenseFog) {
             fogSuffix = ' <strong>ঘন কুয়াশা</strong> থাকতে পারে, চলাচলে সতর্ক থাকুন।';
-            spokenFog = ', পাশাপাশি ঘন কুয়াশা থাকতে পারে';
+            spokenFog = '। পাশাপাশি ঘন কুয়াশা থাকতে পারে';
         } else if (hasMistOnly) {
             const isMorningSlot = seg.groupKey.includes('morning') || seg.groupKey.includes('predawn');
             fogSuffix = isNightSegment
                 ? ' ভোরের দিকে হালকা কুয়াশা থাকতে পারে।'
                 : (isMorningSlot ? ' সকালের প্রথমভাগে হালকা কুয়াশা থাকতে পারে।' : ' হালকা কুয়াশা থাকতে পারে।');
-            spokenFog = ', পাশাপাশি হালকা কুয়াশা থাকতে পারে';
+            spokenFog = '। পাশাপাশি হালকা কুয়াশা থাকতে পারে';
         }
 
         const cardTextHtml = `${rainDescHtml}${fogSuffix} আকাশ মূলত ${cloudState} থাকবে, তাপমাত্রা ${tempRangeStr}${feelsStr}।`;
@@ -2497,22 +2499,26 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             </div>
         `;
 
-        spokenSegments.push(`${timePhrase} আকাশ মূলত ${cloudState} থাকবে, ${tempPhrase} এবং ${spokenRain}${spokenFog}।`);
+        // সংবাদপাঠকের মতো স্বাভাবিক বিরতি (কমা + দাঁড়ি সমন্বয়ে স্পষ্ট উপস্থাপনা)
+        spokenSegments.push(`${timePhrase} আকাশ মূলত ${cloudState} থাকবে, এবং ${tempPhrase}। এ সময় ${spokenRain}${spokenFog}।`);
     });
 
-    let audioScript = `${locationName} এলাকার আগামী ২৪ ঘণ্টার আবহাওয়া পূর্বাভাস। ${spokenSegments.join(' ')}`;
+    const locHeading = locationName.endsWith('এলাকা')
+        ? `${locationName}র`
+        : `${locationName} এলাকার`;
+    let audioScript = `${locHeading} আগামী ২৪ ঘণ্টার আবহাওয়ার পূর্বাভাস। ${spokenSegments.join(' ')}`;
     if (anySevereWind) {
-        audioScript += ' সামগ্রিক পরামর্শ: তীব্র ঝড়ো হাওয়ার আশঙ্কা রয়েছে, নিরাপদ আশ্রয়ে থাকুন।';
+        audioScript += ' সামগ্রিক পরামর্শ: তীব্র ঝড়ো হাওয়ার আশঙ্কা রয়েছে। নিরাপদ আশ্রয়ে থাকুন।';
     } else if (anySignificantRain) {
-        audioScript += ' সামগ্রিক পরামর্শ: বৃষ্টির সময়ে বাইরে বের হলে সাথে ছাতা রাখার অনুরোধ করা হচ্ছে।';
+        audioScript += ' সামগ্রিক পরামর্শ: বৃষ্টির সময়ে বাইরে বের হলে সাথে ছাতা রাখুন।';
     } else if (maxTemp24 >= 38 || maxFeels24 >= 43) {
-        audioScript += ' সামগ্রিক পরামর্শ: তীব্র গরম ও তাপপ্রবাহের আশঙ্কা রয়েছে, প্রচুর পানি পান করুন এবং দুপুরের রোদ এড়িয়ে চলুন।';
+        audioScript += ' সামগ্রিক পরামর্শ: তীব্র গরম ও তাপপ্রবাহের আশঙ্কা রয়েছে। প্রচুর পানি পান করুন এবং দুপুরের রোদ এড়িয়ে চলুন।';
     } else if (minTemp24 <= 10 && anyDenseFog) {
-        audioScript += ' সামগ্রিক পরামর্শ: তীব্র শীত ও ঘন কুয়াশা থাকতে পারে, পর্যাপ্ত গরম কাপড় পরুন এবং চলাচলে সতর্ক থাকুন।';
+        audioScript += ' সামগ্রিক পরামর্শ: তীব্র শীত ও ঘন কুয়াশা থাকতে পারে। পর্যাপ্ত গরম কাপড় পরুন এবং চলাচলে সতর্ক থাকুন।';
     } else if (minTemp24 <= 10) {
-        audioScript += ' সামগ্রিক পরামর্শ: তীব্র শীত ও শৈত্যপ্রবাহের আশঙ্কা রয়েছে, পর্যাপ্ত গরম কাপড় পরুন।';
+        audioScript += ' সামগ্রিক পরামর্শ: তীব্র শীত ও শৈত্যপ্রবাহের আশঙ্কা রয়েছে। পর্যাপ্ত গরম কাপড় পরুন।';
     } else if (anyDenseFog) {
-        audioScript += ' সামগ্রিক পরামর্শ: ঘন কুয়াশায় দৃশ্যমানতা কম থাকতে পারে, যানবাহন ও চলাচলে সতর্ক থাকুন।';
+        audioScript += ' সামগ্রিক পরামর্শ: ঘন কুয়াশায় দৃশ্যমানতা কম থাকতে পারে। যানবাহন ও চলাচলে সতর্ক থাকুন।';
     } else {
         audioScript += ' সামগ্রিকভাবে আবহাওয়া স্বাভাবিক ও শুষ্ক থাকবে।';
     }
@@ -2530,9 +2536,14 @@ function getSmartTimeText(minutes) {
     if (m <= 18) return 'মাত্র ' + toBanglaNumber(m) + ' মিনিটে';
     if (m <= 35) return 'আর ৩০ মিনিটে';
     if (m <= 50) return 'আর ৪৫ মিনিটে';
-    if (m <= 75) return 'আর ১ ঘন্টায়';
-    if (m <= 105) return 'আর দেড় ঘন্টায়';
-    return 'আর ' + toBanglaNumber(Math.round(m / 60)) + ' ঘন্টায়';
+    if (m <= 75) return 'আর ১ ঘণ্টায়';
+    if (m <= 105) return 'আর দেড় ঘণ্টায়';
+    return 'আর ' + toBanglaNumber(Math.round(m / 60)) + ' ঘণ্টায়';
+}
+
+function getAlertPlaceName() {
+    if (!appState.location) return 'আপনার এলাকা';
+    return appState.location.area || appState.location.upazila || appState.location.name || 'আপনার এলাকা';
 }
 
 // ============ All-Hazard Alert Banner System (Severity-Prioritized!) ============
@@ -2547,6 +2558,8 @@ function checkForRainAlert(data, nowMs = Date.now()) {
 
     const snap = getCurrentWeatherSnapshot(data, nowMs);
     const steps = getUpcomingRainSteps(data, nowMs, 240);
+    const locIn = typeof toBengaliLocative === 'function' ? toBengaliLocative(getAlertPlaceName()) : 'আপনার এলাকায়';
+    const hazardVerb = (t, m) => typeof getHazardVerb === 'function' ? getHazardVerb(t, m) : (m === 'ongoing' ? 'হচ্ছে' : 'হতে পারে');
 
     let firstRainStep = null;
     let peakRainStep = null;
@@ -2579,9 +2592,12 @@ function checkForRainAlert(data, nowMs = Date.now()) {
     if (snap.info.severity >= 5) {
         level = 'high';
         iconText = snap.info.emoji || '⛈️';
-        titleText = snap.info.tier === 'severe_gale' ? '🌪️ তীব্র ঝড়ো হাওয়া চলছে!' : '⚡ বজ্রঝড় চলছে!';
-        descText = `বর্তমানে ${snap.info.desc} হচ্ছে। নিরাপদ আশ্রয়ে থাকুন।`;
-        message = `সতর্কতা! বর্তমানে ${snap.info.desc} হচ্ছে। নিরাপদ আশ্রয়ে থাকুন।`;
+        const isSevereGale = snap.info.tier === 'severe_gale';
+        titleText = isSevereGale ? '🌪️ তীব্র ঝড়ো হাওয়া চলছে!' : '⚡ বজ্রঝড় চলছে!';
+        const spokenHazard = isSevereGale ? snap.info.alertLabel : snap.info.desc;
+        const ongoingVerb = hazardVerb(snap.info.tier, 'ongoing');
+        descText = `বর্তমানে ${locIn} ${spokenHazard} ${ongoingVerb}। নিরাপদ আশ্রয়ে থাকুন।`;
+        message = `সতর্কতা! বর্তমানে ${locIn} ${spokenHazard} ${ongoingVerb}। এখনই নিরাপদ আশ্রয়ে থাকুন।`;
     }
     // ২. আসন্ন প্রাণঘাতী বজ্রঝড়/শিলাবৃষ্টি (চলমান মাঝারি বৃষ্টি থাকলেও এটিকে কখনো ঢেকে দেওয়া যাবে না!)
     else if (firstThunderStep) {
@@ -2591,8 +2607,8 @@ function checkForRainAlert(data, nowMs = Date.now()) {
         const timeText = getSmartTimeText(firstThunderStep.diffMin);
         const precipNote = firstThunderStep.precipMmH >= 0.5 ? ` (আনুমানিক ${toBanglaNumber(firstThunderStep.precipMmH.toFixed(1))} মি.মি.)` : '';
         const ongoingPrefix = snap.info.isRaining ? 'বর্তমানে বৃষ্টি চলছে, তবে ' : '';
-        descText = `${ongoingPrefix}${timeText} ${firstThunderStep.info.alertLabel} হতে পারে${precipNote}। নিরাপদ আশ্রয়ে থাকুন।`;
-        message = `সতর্কতা! ${ongoingPrefix}${timeText} ${firstThunderStep.info.alertLabel} হতে পারে। নিরাপদ আশ্রয়ে থাকুন।`;
+        descText = `${ongoingPrefix}${timeText} ${locIn} ${firstThunderStep.info.alertLabel} হতে পারে${precipNote}। নিরাপদ আশ্রয়ে থাকুন।`;
+        message = `সতর্কতা! ${ongoingPrefix}${timeText} ${locIn} ${firstThunderStep.info.alertLabel} হতে পারে! নিরাপদ আশ্রয়ে থাকুন।`;
     }
     // ৩. এখনই ভারী বৃষ্টি বা ঝড়ো হাওয়া (severity 4)
     else if (snap.info.severity >= 4) {
@@ -2601,11 +2617,11 @@ function checkForRainAlert(data, nowMs = Date.now()) {
         titleText = `🔴 ${snap.info.shortDesc} চলছে`;
         if (snap.info.tier === 'gale') {
             const gustText = Math.round(Math.max(snap.windSpeed, snap.windGust));
-            descText = `বর্তমানে ${snap.info.desc} বয়ে যাচ্ছে (বেগ প্রায় ${toBanglaNumber(gustText)} কি.মি./ঘণ্টা)। নিরাপদ আশ্রয়ে থাকুন।`;
-            message = `সতর্কতা! বর্তমানে ${snap.info.desc} বয়ে যাচ্ছে। নিরাপদ আশ্রয়ে থাকুন।`;
+            descText = `বর্তমানে ${locIn} ${snap.info.desc} বয়ে যাচ্ছে (বেগ প্রায় ${toBanglaNumber(gustText)} কি.মি./ঘণ্টা)। নিরাপদ আশ্রয়ে থাকুন।`;
+            message = `সতর্কতা! বর্তমানে ${locIn} ${snap.info.desc} বয়ে যাচ্ছে। নিরাপদ আশ্রয়ে থাকুন।`;
         } else {
-            descText = `বর্তমানে ${snap.info.desc} হচ্ছে (প্রায় ${toBanglaNumber(snap.precipRateMmH.toFixed(1))} মি.মি./ঘণ্টা)। নিরাপদে থাকুন।`;
-            message = `সতর্কতা! বর্তমানে ${snap.info.desc} হচ্ছে। জরুরি প্রয়োজন ছাড়া বাইরে বের হবেন না।`;
+            descText = `বর্তমানে ${locIn} ${snap.info.desc} হচ্ছে (প্রায় ${toBanglaNumber(snap.precipRateMmH.toFixed(1))} মি.মি./ঘণ্টা)। নিরাপদে থাকুন।`;
+            message = `সতর্কতা! বর্তমানে ${locIn} ${snap.info.desc} হচ্ছে। জরুরি প্রয়োজন ছাড়া বাইরে বের হবেন না।`;
         }
     }
     // ৪. আসন্ন ঝড়ো হাওয়া / কালবৈশাখী / ঘূর্ণিঝড় বাতাস
@@ -2615,55 +2631,59 @@ function checkForRainAlert(data, nowMs = Date.now()) {
         titleText = '🔴 ঝড়ো হাওয়ার সতর্কতা';
         const timeText = getSmartTimeText(firstSevereWindStep.diffMin);
         const maxSpd = Math.round(Math.max(firstSevereWindStep.windSpeed, firstSevereWindStep.windGust));
-        descText = `${timeText} তীব্র ঝড়ো হাওয়া বয়ে যেতে পারে (দমকা বেগ ~${toBanglaNumber(maxSpd)} কি.মি./ঘণ্টা)। নিরাপদ আশ্রয়ে থাকুন।`;
-        message = `সতর্কতা! ${timeText} তীব্র ঝড়ো হাওয়া বয়ে যেতে পারে। নিরাপদ আশ্রয়ে থাকুন।`;
+        descText = `${timeText} ${locIn} তীব্র ঝড়ো হাওয়া বয়ে যেতে পারে (দমকা বেগ ~${toBanglaNumber(maxSpd)} কি.মি./ঘণ্টা)। নিরাপদ আশ্রয়ে থাকুন।`;
+        message = `সতর্কতা! ${timeText} ${locIn} তীব্র ঝড়ো হাওয়া বয়ে যেতে পারে! নিরাপদ আশ্রয়ে থাকুন।`;
     }
     // ৫. আসন্ন ভারী/অতি ভারী বৃষ্টি (চলমান মাঝারি বৃষ্টি থাকলেও সামনে ভারী বৃষ্টি হলে জানাবে)
     else if (peakRainStep && peakRainStep.info.severity >= 4) {
         level = 'high';
         iconText = '🌧️';
-        titleText = `🔴 ${peakRainStep.info.shortDesc}র সতর্কতা`;
+        const genShort = typeof toBengaliGenitive === 'function' ? toBengaliGenitive(peakRainStep.info.shortDesc) : (peakRainStep.info.shortDesc + 'র');
+        titleText = `🔴 ${genShort} সতর্কতা`;
         const startText = getSmartTimeText((firstRainStep || peakRainStep).diffMin);
         if (snap.info.isRaining) {
-            descText = `বর্তমানে বৃষ্টি চলছে এবং ${getSmartTimeText(peakRainStep.diffMin)} ${peakRainStep.info.alertLabel} (${toBanglaNumber(peakRainStep.precipMmH.toFixed(1))} মি.মি.) হতে পারে।`;
+            descText = `বর্তমানে বৃষ্টি চলছে, এবং ${getSmartTimeText(peakRainStep.diffMin)} ${locIn} ${peakRainStep.info.alertLabel} (${toBanglaNumber(peakRainStep.precipMmH.toFixed(1))} মি.মি.) হতে পারে।`;
+            message = `সতর্কতা! বর্তমানে বৃষ্টি চলছে, এবং ${getSmartTimeText(peakRainStep.diffMin)} ${locIn} ${peakRainStep.info.alertLabel} হতে পারে। নিরাপদে থাকুন।`;
         } else if (firstRainStep && peakRainStep !== firstRainStep && peakRainStep.precipMmH > firstRainStep.precipMmH + 1.5) {
-            descText = `${startText} ${firstRainStep.info.alertLabel} শুরু হয়ে পরে ${peakRainStep.info.alertLabel} (${toBanglaNumber(peakRainStep.precipMmH.toFixed(1))} মি.মি.) পর্যন্ত বাড়তে পারে।`;
+            descText = `${startText} ${locIn} ${firstRainStep.info.alertLabel} শুরু হয়ে পরে ${peakRainStep.info.alertLabel} (${toBanglaNumber(peakRainStep.precipMmH.toFixed(1))} মি.মি.) পর্যন্ত বাড়তে পারে।`;
+            message = `সতর্কতা! ${startText} ${locIn} ${firstRainStep.info.alertLabel} শুরু হয়ে, পরে ${peakRainStep.info.alertLabel} পর্যন্ত বাড়তে পারে। ছাতা সাথে রাখুন।`;
         } else {
-            descText = `${startText} ${peakRainStep.info.alertLabel} শুরু হতে পারে (আনুমানিক ${toBanglaNumber(peakRainStep.precipMmH.toFixed(1))} মি.মি.)।`;
+            descText = `${startText} ${locIn} ${peakRainStep.info.alertLabel} শুরু হতে পারে (আনুমানিক ${toBanglaNumber(peakRainStep.precipMmH.toFixed(1))} মি.মি.)।`;
+            message = `সতর্কতা! ${startText} ${locIn} ${peakRainStep.info.alertLabel} শুরু হতে পারে। জরুরি প্রয়োজন ছাড়া বাইরে বের হবেন না।`;
         }
-        message = `সতর্কতা! ${descText}`;
     }
     // ৬. এখনই মাঝারি বৃষ্টি চলমান
     else if (snap.info.severity >= 3) {
         level = 'medium';
         iconText = '🌧️';
         titleText = '🟡 বৃষ্টি চলছে';
-        descText = `বর্তমানে ${snap.info.desc} হচ্ছে (${toBanglaNumber(snap.precipRateMmH.toFixed(1))} মি.মি./ঘণ্টা)। বাইরে গেলে ছাতা নিন।`;
-        message = `বর্তমানে ${snap.info.desc} হচ্ছে। বাইরে বের হলে ছাতা সাথে রাখুন।`;
+        descText = `বর্তমানে ${locIn} ${snap.info.desc} হচ্ছে (${toBanglaNumber(snap.precipRateMmH.toFixed(1))} মি.মি./ঘণ্টা)। বাইরে গেলে ছাতা নিন।`;
+        message = `বর্তমানে ${locIn} ${snap.info.desc} হচ্ছে। বাইরে বের হলে ছাতা সাথে রাখুন।`;
     }
     // ৭. আসন্ন হালকা/মাঝারি বৃষ্টি (বৃষ্টি শুরুর সময়!)
     else if (firstRainStep && peakRainStep) {
         const startText = getSmartTimeText(firstRainStep.diffMin);
+        const upVerb = hazardVerb(firstRainStep.info.tier, 'upcoming');
         level = 'medium';
         iconText = '🌦️';
         titleText = '🟡 বৃষ্টির সতর্কতা';
-        descText = `${startText} ${firstRainStep.info.alertLabel} শুরু হতে পারে (আনুমানিক ${toBanglaNumber(firstRainStep.precipMmH.toFixed(1))} মি.মি.)।`;
-        message = `${startText} ${firstRainStep.info.alertLabel} শুরু হতে পারে। বাইরে বের হলে ছাতা সাথে রাখুন।`;
+        descText = `${startText} ${locIn} ${firstRainStep.info.alertLabel} ${upVerb} (আনুমানিক ${toBanglaNumber(firstRainStep.precipMmH.toFixed(1))} মি.মি.)।`;
+        message = `${startText} ${locIn} ${firstRainStep.info.alertLabel} ${upVerb}। বাইরে বের হলে ছাতা সাথে রাখুন।`;
     }
     // ৮. চরম তাপপ্রবাহ / শৈত্যপ্রবাহ / ঘন কুয়াশা সতর্কতা (বৃষ্টি না থাকলেও)
     else if ((snap.temp !== null && snap.temp >= 40) || (snap.feelsLike !== null && snap.feelsLike >= 44)) {
         level = 'high';
         iconText = '🌡️';
         titleText = '🔥 তীব্র তাপপ্রবাহ সতর্কতা';
-        descText = `বর্তমানে তাপমাত্রা ${toBanglaNumber(Math.round(snap.temp ?? 40))}°C (অনুভূত ${toBanglaNumber(Math.round(snap.feelsLike ?? snap.temp ?? 44))}°C)। প্রচুর পানি পান করুন এবং রোদ এড়িয়ে চলুন।`;
-        message = `সতর্কতা! বর্তমানে তীব্র তাপপ্রবাহ চলছে। প্রচুর পানি পান করুন এবং সরাসরি রোদ এড়িয়ে চলুন।`;
+        descText = `বর্তমানে ${locIn} তাপমাত্রা ${toBanglaNumber(Math.round(snap.temp ?? 40))}°C (অনুভূত ${toBanglaNumber(Math.round(snap.feelsLike ?? snap.temp ?? 44))}°C)। প্রচুর পানি পান করুন এবং রোদ এড়িয়ে চলুন।`;
+        message = `সতর্কতা! বর্তমানে ${locIn} তীব্র তাপপ্রবাহ চলছে। প্রচুর পানি পান করুন এবং সরাসরি রোদ এড়িয়ে চলুন।`;
     } else if ((snap.temp !== null && snap.temp <= 10) || snap.info.fogLevel >= 2) {
         level = 'medium';
         iconText = snap.info.fogLevel >= 2 ? '🌫️' : '❄️';
         titleText = (snap.temp !== null && snap.temp <= 10) ? '❄️ শৈত্যপ্রবাহ সতর্কতা' : '🌫️ ঘন কুয়াশা সতর্কতা';
         descText = (snap.temp !== null && snap.temp <= 10)
-            ? `বর্তমানে তাপমাত্রা ${toBanglaNumber(Math.round(snap.temp))}°C${snap.info.fogLevel >= 2 ? ' এবং ঘন কুয়াশা রয়েছে' : ''}। গরম কাপড় পরুন ও সাবধানে চলাচল করুন।`
-            : 'বর্তমানে ঘন কুয়াশায় দৃশ্যমানতা অনেক কম। যানবাহন ও চলাচলে বিশেষ সতর্কতা অবলম্বন করুন।';
+            ? `বর্তমানে ${locIn} তাপমাত্রা ${toBanglaNumber(Math.round(snap.temp))}°C${snap.info.fogLevel >= 2 ? ' এবং ঘন কুয়াশা রয়েছে' : ''}। গরম কাপড় পরুন ও সাবধানে চলাচল করুন।`
+            : `বর্তমানে ${locIn} ঘন কুয়াশায় দৃশ্যমানতা অনেক কম। যানবাহন ও চলাচলে বিশেষ সতর্কতা অবলম্বন করুন।`;
         message = descText;
     }
 
@@ -2681,7 +2701,7 @@ function checkForRainAlert(data, nowMs = Date.now()) {
     appState.lastAlertLevel = level;
 }
 
-// ============ Timed Alerts (15/30/60 min — Timestamp Dedup: Zero Midnight Spam!) ============
+// ============ Timed Alerts (15/30/60 min — Timestamp Dedup + Natural Bengali Newsreader!) ============
 function checkTimedAlerts(data, nowMs = Date.now()) {
     if (!data || !data.hourly) return;
     if (!appState.alertsGiven || typeof appState.alertsGiven !== 'object') {
@@ -2699,6 +2719,7 @@ function checkTimedAlerts(data, nowMs = Date.now()) {
     });
 
     const steps = getUpcomingRainSteps(data, nowMs, 80);
+    const locIn = typeof toBengaliLocative === 'function' ? toBengaliLocative(getAlertPlaceName()) : 'আপনার এলাকায়';
 
     for (const st of steps) {
         if (st.diffMin < 5) continue;
@@ -2706,7 +2727,9 @@ function checkTimedAlerts(data, nowMs = Date.now()) {
         if (!isAlertWorthyRain(st) && !isAlertWorthyWind(st)) continue;
 
         const rainType = st.info.alertLabel;
-        const timeStr = formatHourBangla(st.hour);
+        const verb = typeof getHazardVerb === 'function' ? getHazardVerb(st.info.tier, 'upcoming') : 'শুরু হতে পারে';
+        const isSevereHazard = st.code >= 95 || isAlertWorthyWind(st);
+        const timePoss = formatHourBanglaPossessive(st.hour);
         const slotKey = `${st.dateKey}_${st.hour}`;
 
         // ৬০ মিনিট আগে (৪৫–৭৫ মি.)
@@ -2715,7 +2738,10 @@ function checkTimedAlerts(data, nowMs = Date.now()) {
             if (!appState.alertsGiven[key]) {
                 appState.alertsGiven[key] = nowMs;
                 mutated = true;
-                triggerTimedAlert(`আর ১ ঘন্টার মধ্যে ${rainType} শুরু হতে পারে (${timeStr})। ছাতা ও সতর্কতা সাথে রাখুন।`, 'medium');
+                const advice = isSevereHazard
+                    ? 'নিরাপদ আশ্রয়ে থাকুন।'
+                    : 'বাইরে গেলে ছাতা সাথে রাখুন এবং সতর্ক থাকুন।';
+                triggerTimedAlert(`${timePoss} দিকে, আর প্রায় ১ ঘণ্টার মধ্যে ${locIn} ${rainType} ${verb}। ${advice}`, isSevereHazard ? 'high' : 'medium');
             }
             break;
         }
@@ -2726,7 +2752,7 @@ function checkTimedAlerts(data, nowMs = Date.now()) {
             if (!appState.alertsGiven[key]) {
                 appState.alertsGiven[key] = nowMs;
                 mutated = true;
-                triggerTimedAlert(`আর ৩০ মিনিটে ${rainType} শুরু হতে পারে। নিরাপদ আশ্রয় নিন।`, 'high');
+                triggerTimedAlert(`সতর্কতা! আর ৩০ মিনিটে ${locIn} ${rainType} ${verb}। বাইরে থাকলে নিরাপদ আশ্রয় নিন।`, 'high');
             }
             break;
         }
@@ -2737,7 +2763,7 @@ function checkTimedAlerts(data, nowMs = Date.now()) {
             if (!appState.alertsGiven[key]) {
                 appState.alertsGiven[key] = nowMs;
                 mutated = true;
-                triggerTimedAlert(`মাত্র ১৫ মিনিটে ${rainType} শুরু হতে পারে! এখনই নিরাপদ স্থানে থাকুন!`, 'high');
+                triggerTimedAlert(`জরুরি সতর্কতা! আর মাত্র ১৫ মিনিটে ${locIn} ${rainType} ${verb}! এখনই নিরাপদ স্থানে থাকুন।`, 'high');
             }
             break;
         }
@@ -2770,9 +2796,37 @@ function triggerTimedAlert(message, level) {
     appState.lastAlertSpoken = Date.now();
 }
 
-// ============ Bengali TTS (Decimal-Safe & WebView-Resilient) ============
+// ============ Bengali TTS (Newsreader Punctuation, Hang-Watchdog & WebView-Resilient) ============
 let cachedVoices = [];
 let speechWatchdog = null;
+let audioLoadWatchdog = null;
+let webAudioUnlocked = false;
+
+function unlockWebAudioOnce() {
+    if (webAudioUnlocked) return;
+    webAudioUnlocked = true;
+    try {
+        let player = document.getElementById('tts-player');
+        if (!player) {
+            player = document.createElement('audio');
+            player.id = 'tts-player';
+            player.style.display = 'none';
+            document.body.appendChild(player);
+        }
+        player.muted = true;
+        const p = player.play();
+        if (p && typeof p.then === 'function') {
+            p.then(() => { player.pause(); player.muted = false; }).catch(() => { player.muted = false; });
+        } else {
+            player.muted = false;
+        }
+    } catch (e) {}
+}
+
+if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('pointerdown', unlockWebAudioOnce, { once: true, passive: true });
+    document.addEventListener('keydown', unlockWebAudioOnce, { once: true, passive: true });
+}
 
 function preloadVoices() {
     if ('speechSynthesis' in window) {
@@ -2786,32 +2840,45 @@ function preloadVoices() {
 }
 preloadVoices();
 
+// প্রাকৃতিক সংবাদপাঠকের মতো দাঁড়ি (।), কমা (,), বিস্ময় (!), প্রশ্ন (?) বজায় রেখে স্যানিটাইজ
 function sanitizeTextForTTS(text) {
     if (!text) return '';
     return String(text)
-        .replace(/<[^>]+>/g, ' ') // HTML ট্যাগ (যেমন <strong>) নিরাপদে সরানো
+        .replace(/<[^>]+>/g, ' ') // HTML ট্যাগ নিরাপদে সরানো
+        .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, '') // ইমোজি বাদ
         .replace(/(^|[\s(])-([০-৯\d]+)/g, '$1মাইনাস $2') // শূন্যের নিচের তাপমাত্রা (-৬°C -> মাইনাস ৬ ডিগ্রি)
-        .replace(/([০-৯\d]+)\.([০-৯\d]+)/g, '$1 দশমিক $2') // দশমিক সংখ্যা যাতে ভেঙে না যায় (২.৫ -> ২ দশমিক ৫)
+        .replace(/([০-৯\d]+)\.([০-৯\d]+)/g, '$1 দশমিক $2') // দশমিক সংখ্যা (২.৫ -> ২ দশমিক ৫)
         .replace(/([০-৯\d]+)টা\s*[-–—]?\s*র\s+দিকে/g, '$1টার দিকে')
         .replace(/([০-৯\d]+)টা\s*[-–—]?\s*র\s+মধ্যে/g, '$1টার মধ্যে')
         .replace(/([০-৯\d]+)টা\s*[-–—]?\s*র\b/g, '$1টার')
+        .replace(/ঘন্টা/g, 'ঘণ্টা')
         .replace(/মি\.মি\.\/ঘণ্টা/g, 'মিলিমিটার প্রতি ঘণ্টা')
+        .replace(/কি\.মি\.\/ঘণ্টা/g, 'কিলোমিটার প্রতি ঘণ্টা')
         .replace(/মি\.মি\./g, 'মিলিমিটার')
         .replace(/কি\.মি\./g, 'কিলোমিটার')
         .replace(/°C/g, ' ডিগ্রি সেলসিয়াস')
         .replace(/°/g, ' ডিগ্রি')
-        .replace(/(ডিগ্রি\s+){2,}/g, 'ডিগ্রি ') // ডাবল "ডিগ্রি ডিগ্রি" প্রতিরোধ
-        .replace(/[*#_~`]/g, '')
+        .replace(/(ডিগ্রি\s+){2,}/g, 'ডিগ্রি ')
+        .replace(/\s*\/\s*/g, ' অথবা ')
+        .replace(/\(([^)]+)\)/g, ', $1, ')
+        .replace(/[*#_~`\[\]]/g, '')
+        .replace(/[–—]/g, ', ')
+        .replace(/:\s*/g, ', ')
+        .replace(/,\s*,+/g, ', ')
+        .replace(/,\s*([।!?])/g, '$1')
+        .replace(/\s+([।,!?])/g, '$1')
         .replace(/\s+/g, ' ')
         .trim();
 }
 
+// দাঁড়ি (।), কমা (,), !, ? অক্ষুণ্ণ রাখা যাতে বাংলা TTS-এ মানুষের মতো বিরতি ও স্বরভঙ্গি বজায় থাকে
 function cleanTextForTTS(text) {
     if (!text) return '';
-    return text
-        .replace(/[।]/g, ' ')
-        .replace(/[()]/g, ' ')
-        .replace(/[-–—]/g, ' ')
+    return String(text)
+        .replace(/[()\[\]]/g, ' ')
+        .replace(/[–—]/g, ', ')
+        .replace(/,\s*([।!?])/g, '$1')
+        .replace(/\s+([।,!?])/g, '$1')
         .replace(/\s+/g, ' ')
         .trim();
 }
@@ -2828,7 +2895,7 @@ function speakBangla(text, { userTriggered = true } = {}) {
 
     audioFallbackAttempted = false;
     const cleanText = sanitizeTextForTTS(text);
-    const chunks = splitTextForTTS(cleanText, 160);
+    const chunks = splitTextForTTS(cleanText, 110);
     if (!chunks || chunks.length === 0) return;
 
     appState.audioQueue = chunks;
@@ -2838,28 +2905,31 @@ function speakBangla(text, { userTriggered = true } = {}) {
     playAudioStreamChunk(0);
 }
 
-function splitTextForTTS(text, maxLen = 160) {
+// প্রতিটি বাক্যের দাঁড়ি (।), ! ও ? অক্ষুণ্ণ রেখে নিরাপদ <= ১১০ অক্ষরের বাংলা চাঙ্ক তৈরি
+function splitTextForTTS(text, maxLen = 110) {
     if (!text) return [];
-    const rawSentences = text.split(/[।!?\n]+/).map(s => s.trim()).filter(s => s.length > 0);
+    const rawSentences = (text.match(/[^।!?\n]+[।!?]?/g) || [])
+        .map(s => cleanTextForTTS(s))
+        .filter(s => s.length > 0);
     const chunks = [];
     let current = '';
 
-    for (const s of rawSentences) {
-        const cleanedSentence = cleanTextForTTS(s);
-        if (!cleanedSentence) continue;
-
-        if ((current ? current + ' ' + cleanedSentence : cleanedSentence).length <= maxLen) {
-            current = current ? current + ' ' + cleanedSentence : cleanedSentence;
+    for (const sentence of rawSentences) {
+        if ((current ? current + ' ' + sentence : sentence).length <= maxLen) {
+            current = current ? current + ' ' + sentence : sentence;
         } else {
             if (current) chunks.push(current);
-            if (cleanedSentence.length <= maxLen) {
-                current = cleanedSentence;
+            if (sentence.length <= maxLen) {
+                current = sentence;
             } else {
-                const subparts = cleanedSentence.split(/[,،]+/).map(p => p.trim()).filter(p => p.length > 0);
+                // খুব লম্বা বাক্য হলে কমার (,) বিরতিতে ভাগ করা (কমা অক্ষুণ্ণ রেখে)
+                const subparts = (sentence.match(/[^,،]+[,،]?/g) || [])
+                    .map(p => p.trim())
+                    .filter(p => p.length > 0);
                 let subCurrent = '';
                 for (const sub of subparts) {
-                    if ((subCurrent ? subCurrent + ', ' + sub : sub).length <= maxLen) {
-                        subCurrent = subCurrent ? subCurrent + ', ' + sub : sub;
+                    if ((subCurrent ? subCurrent + ' ' + sub : sub).length <= maxLen) {
+                        subCurrent = subCurrent ? subCurrent + ' ' + sub : sub;
                     } else {
                         if (subCurrent) chunks.push(subCurrent);
                         subCurrent = sub;
@@ -2874,6 +2944,10 @@ function splitTextForTTS(text, maxLen = 160) {
 }
 
 function playAudioStreamChunk(index) {
+    if (audioLoadWatchdog) {
+        clearTimeout(audioLoadWatchdog);
+        audioLoadWatchdog = null;
+    }
     if (!appState.isSpeaking || index >= appState.audioQueue.length) {
         stopSpeaking();
         return;
@@ -2897,36 +2971,60 @@ function playAudioStreamChunk(index) {
     }
 
     appState.currentAudio = player;
+    player.muted = false;
     player.setAttribute('referrerpolicy', 'no-referrer');
     player.src = audioUrl;
 
     let advanceCalled = false;
+    let startedPlaying = false;
+
+    const clearWatchdog = () => {
+        if (audioLoadWatchdog) {
+            clearTimeout(audioLoadWatchdog);
+            audioLoadWatchdog = null;
+        }
+    };
+
     const advance = () => {
         if (advanceCalled) return;
         advanceCalled = true;
+        clearWatchdog();
         playAudioStreamChunk(index + 1);
     };
 
-    player.onended = advance;
-    player.onerror = () => {
+    const triggerFallback = () => {
+        if (advanceCalled) return;
+        clearWatchdog();
+        try { player.pause(); player.removeAttribute('src'); } catch (e) {}
         if (!audioFallbackAttempted && 'speechSynthesis' in window) {
             audioFallbackAttempted = true;
+            advanceCalled = true;
             browserSpeak(appState.audioQueue.slice(index).join(' '));
         } else {
             advance();
         }
     };
 
+    player.onplaying = () => {
+        startedPlaying = true;
+        clearWatchdog();
+    };
+    player.onended = advance;
+    player.onerror = triggerFallback;
+
+    // ৬ সেকেন্ডের মধ্যে অডিও চালু না হলে (স্লো নেট/TTS হ্যাং) অটোমেটিক ব্রাউজার TTS ফলব্যাক!
+    audioLoadWatchdog = setTimeout(() => {
+        if (!startedPlaying && !advanceCalled && appState.isSpeaking) {
+            console.warn('Google TTS audio load timed out (6s) — switching to Web Speech fallback');
+            triggerFallback();
+        }
+    }, 6000);
+
     const playPromise = player.play();
     if (playPromise !== undefined) {
         playPromise.catch(err => {
             console.warn('Audio stream fallback:', err.message || err);
-            if (!audioFallbackAttempted && 'speechSynthesis' in window) {
-                audioFallbackAttempted = true;
-                browserSpeak(appState.audioQueue.slice(index).join(' '));
-            } else {
-                stopSpeaking();
-            }
+            triggerFallback();
         });
     }
 }
@@ -3036,7 +3134,12 @@ function stopSpeaking() {
         clearTimeout(speechWatchdog);
         speechWatchdog = null;
     }
+    if (audioLoadWatchdog) {
+        clearTimeout(audioLoadWatchdog);
+        audioLoadWatchdog = null;
+    }
     if (appState.currentAudio) {
+        appState.currentAudio.onplaying = null;
         appState.currentAudio.onended = null;
         appState.currentAudio.onerror = null;
         appState.currentAudio.pause();
@@ -3046,6 +3149,7 @@ function stopSpeaking() {
     }
     const domPlayer = document.getElementById('tts-player');
     if (domPlayer) {
+        domPlayer.onplaying = null;
         domPlayer.onended = null;
         domPlayer.onerror = null;
         domPlayer.pause();

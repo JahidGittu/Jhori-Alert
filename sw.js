@@ -1,9 +1,9 @@
 // ============================================
-// ঝড়ি এলার্ট — Service Worker v2.6.1
+// ঝড়ি এলার্ট — Service Worker v2.6.2
 // অফলাইন ক্যাশ + ১৫-মিনিট প্রিসিশন সর্ব-ঋতু ব্যাকগ্রাউন্ড এলার্ট
 // ============================================
 
-const CACHE_NAME = 'jhori-alert-v29';
+const CACHE_NAME = 'jhori-alert-v30';
 const DATA_CACHE_NAME = 'jhori-data-store';
 const LOCATION_CACHE_KEY = 'jhori-location-data';
 const ALERT_CACHE_KEY = 'jhori-alert-state';
@@ -13,9 +13,9 @@ const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
 const ASSETS = [
     './',
     './index.html',
-    './style.css?v=2.6.1',
-    './data.js?v=2.6.1',
-    './app.js?v=2.6.1',
+    './style.css?v=2.6.2',
+    './data.js?v=2.6.2',
+    './app.js?v=2.6.2',
     './manifest.json',
     './icon.jpg',
     'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'
@@ -266,6 +266,7 @@ async function analyzeAndNotify(weatherData, location, settings, nowMs = Date.no
     });
 
     const locationName = location.area || location.upazila || location.name || 'আপনার এলাকা';
+    const locIn = toBengaliLocativeSW(locationName);
 
     for (const st of steps) {
         const isRainWorthy = st.code >= 95 || (st.precipMmH >= 0.8 && st.prob >= 45) || st.precipMmH >= 1.5;
@@ -274,8 +275,10 @@ async function analyzeAndNotify(weatherData, location, settings, nowMs = Date.no
 
         const rainType = getRainTypeSW(st.precipMmH, st.code, st.windSpeed, st.windGust);
         const isWindOnly = !isRainWorthy && isWindWorthy;
+        const isSevereHazard = st.code >= 95 || isWindWorthy;
+        const verb = getHazardVerbSW(rainType);
         const parts = getDhakaPartsSW(st.tMs);
-        const timeStr = formatHourBanglaSW(parts.hour);
+        const timePoss = formatHourBanglaSW(parts.hour) + 'র';
         const slotKey = `${parts.dateKey}_${parts.hour}`;
 
         // ৬০ মিনিট আগে (৪৫–৭৫ মি.)
@@ -283,10 +286,13 @@ async function analyzeAndNotify(weatherData, location, settings, nowMs = Date.no
             const key = `60_${slotKey}`;
             if (!sentAlerts[key]) {
                 sentAlerts[key] = { time: nowMs };
+                const advice = isSevereHazard
+                    ? 'নিরাপদ আশ্রয়ে থাকুন।'
+                    : 'বাইরে গেলে ছাতা সাথে রাখুন এবং সতর্ক থাকুন।';
                 await showRainNotification(
-                    isWindOnly ? '🌪️ ১ ঘন্টা আগে ঝড়ো হাওয়ার সতর্কতা' : '⏰ ১ ঘন্টা আগে সতর্কতা',
-                    `${locationName}তে আর ১ ঘন্টার মধ্যে ${rainType} শুরু হতে পারে (${timeStr})। ${isWindOnly ? 'নিরাপদ আশ্রয়ে থাকুন!' : 'ছাতা ও সতর্কতা রাখুন!'}`,
-                    isWindOnly ? 'high' : 'medium'
+                    isWindOnly ? '🌪️ ১ ঘণ্টা আগে ঝড়ো হাওয়ার সতর্কতা' : '⏰ ১ ঘণ্টা আগে সতর্কতা',
+                    `${timePoss} দিকে, আর প্রায় ১ ঘণ্টার মধ্যে ${locIn} ${rainType} ${verb}। ${advice}`,
+                    isSevereHazard ? 'high' : 'medium'
                 );
             }
             break;
@@ -299,7 +305,7 @@ async function analyzeAndNotify(weatherData, location, settings, nowMs = Date.no
                 sentAlerts[key] = { time: nowMs };
                 await showRainNotification(
                     isWindOnly ? '🌪️ ৩০ মিনিটে ঝড়ো হাওয়া!' : '⚠️ ৩০ মিনিটে বৃষ্টি!',
-                    `${locationName}তে আর ৩০ মিনিটে ${rainType} শুরু হতে পারে। নিরাপদ আশ্রয় নিন!`,
+                    `সতর্কতা! আর ৩০ মিনিটে ${locIn} ${rainType} ${verb}। বাইরে থাকলে নিরাপদ আশ্রয় নিন।`,
                     'high'
                 );
             }
@@ -313,7 +319,7 @@ async function analyzeAndNotify(weatherData, location, settings, nowMs = Date.no
                 sentAlerts[key] = { time: nowMs };
                 await showRainNotification(
                     isWindOnly ? '🚨 ১৫ মিনিটে তীব্র ঝড়ো হাওয়া!' : '🚨 মাত্র ১৫ মিনিটে বৃষ্টি!',
-                    `${locationName}তে মাত্র ১৫ মিনিটে ${rainType} শুরু হতে পারে! এখনই নিরাপদ স্থানে থাকুন!`,
+                    `জরুরি সতর্কতা! আর মাত্র ১৫ মিনিটে ${locIn} ${rainType} ${verb}! এখনই নিরাপদ স্থানে থাকুন।`,
                     'urgent'
                 );
             }
@@ -370,6 +376,27 @@ function getRainTypeSW(precipMmH, code, windSpeed = 0, windGust = 0) {
     if (code === 63 || code === 81 || precipMmH >= 1.5) return 'মাঝারি বৃষ্টি';
     if (code === 61 || code === 80 || precipMmH >= 0.4) return 'হালকা বৃষ্টি';
     return 'গুঁড়ি গুঁড়ি বৃষ্টি';
+}
+
+function toBengaliLocativeSW(placeName) {
+    const raw = String(placeName || '').trim();
+    if (!raw) return 'আপনার এলাকায়';
+    const norm = raw.normalize ? raw.normalize('NFC') : raw;
+    const lastChar = norm.slice(-1);
+    const code = lastChar.charCodeAt(0);
+    if (code < 0x0980 || code > 0x09FF) return `${norm} এলাকায়`;
+    if (norm.endsWith('াঁ') || lastChar === 'া' || lastChar === 'আ') return norm + 'য়';
+    if ('িীুূেৈোৌ'.includes(lastChar)) return norm + 'তে';
+    if ('ইঈউঊএঐওঔং'.includes(lastChar)) return norm + 'য়ে';
+    if (lastChar === 'ৎ') return norm.slice(0, -1) + 'তে';
+    return norm + 'ে';
+}
+
+function getHazardVerbSW(label) {
+    const s = String(label || '');
+    if (s.includes('হাওয়া')) return 'বয়ে যেতে পারে';
+    if (s.includes('ঝড়') || s.includes('তুষার') || s.includes('শিলা')) return 'হতে পারে';
+    return 'শুরু হতে পারে';
 }
 
 function formatHourBanglaSW(h) {

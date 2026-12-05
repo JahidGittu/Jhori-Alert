@@ -850,10 +850,10 @@ const BD_DIVISIONS = {
 };
 
 // ============================================
-// অ্যাপ কনস্ট্যান্ট ও সময়/ভাষা হেল্পার (v2.6.1)
+// অ্যাপ কনস্ট্যান্ট ও সময়/ভাষা হেল্পার (v2.6.2)
 // ============================================
 
-const JHORI_APP_VERSION = '2.6.1';
+const JHORI_APP_VERSION = '2.6.2';
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000; // Asia/Dhaka = স্থায়ী UTC+06:00 (DST নেই)
 
 // নিরাপদ সংখ্যা পার্সার — Number(null) === 0 ফাঁদ সম্পূর্ণ প্রতিরোধ করে
@@ -926,7 +926,74 @@ function formatTimeDiffBangla(minutes) {
     }
     const hours = Math.floor(m / 60);
     const mins = m % 60;
-    let str = toBanglaNumber(hours) + ' ঘন্টা';
+    let str = toBanglaNumber(hours) + ' ঘণ্টা';
     if (mins > 0) str += ' ' + toBanglaNumber(mins) + ' মিনিট';
     return str;
+}
+
+// শুদ্ধ বাংলা অধিকরণ কারক (Locative): রায়পুর -> রায়পুরে, চট্টগ্রাম -> চট্টগ্রামে, সুনামগঞ্জ -> সুনামগঞ্জে,
+// ঢাকা -> ঢাকায়, নওগাঁ -> নওগাঁয়, ধানমন্ডি -> ধানমন্ডিতে, কাপ্তাই -> কাপ্তাইয়ে, ঠাকুরগাঁও -> ঠাকুরগাঁওয়ে
+function toBengaliLocative(placeName) {
+    const raw = String(placeName || '').trim();
+    if (!raw) return 'আপনার এলাকায়';
+    const norm = raw.normalize ? raw.normalize('NFC') : raw;
+    const lastChar = norm.slice(-1);
+    const code = lastChar.charCodeAt(0);
+
+    // বাংলা অক্ষর না হলে নিরাপদ ফলব্যাক (যেমন ইংরেজি নাম)
+    if (code < 0x0980 || code > 0x09FF) {
+        return `${norm} এলাকায়`;
+    }
+    // নওগাঁ (া + ঁ) বা আ-কার (া) / আ -> +য় (ঢাকায়, বগুড়ায়, নওগাঁয়, আপনার এলাকায়)
+    if (norm.endsWith('াঁ') || lastChar === 'া' || lastChar === 'আ') {
+        return norm + 'য়';
+    }
+    // স্বর-কার (ি, ী, ু, ূ, ে, ৈ, ো, ৌ) -> +তে (ধানমন্ডিতে, রাজশাহীতে, ফেনীতে, রামুতে, বেলাবোতে)
+    if ('িীুূেৈোৌ'.includes(lastChar)) {
+        return norm + 'তে';
+    }
+    // ই, ঈ, উ, ঊ, এ, ঐ, ও, ঔ, ং (কাপ্তাই, ঠাকুরগাঁও, তেজগাঁও, লৌহজং) -> +য়ে
+    if ('ইঈউঊএঐওঔং'.includes(lastChar)) {
+        return norm + 'য়ে';
+    }
+    // খণ্ড-ত (ৎ) -> ত-এ (তে)
+    if (lastChar === 'ৎ') {
+        return norm.slice(0, -1) + 'তে';
+    }
+    // বাকি সব ব্যঞ্জনান্ত (রায়পুর, চট্টগ্রাম, সুনামগঞ্জ, সিলেট, কক্সবাজার, বরিশাল, পঞ্চগড়, শিবালয়) -> +ে
+    return norm + 'ে';
+}
+
+// শুদ্ধ বাংলা সম্বন্ধ পদ (Genitive): বৃষ্টি -> বৃষ্টির, হাওয়া -> হাওয়ার, তুষারপাত -> তুষারপাতের, ঝড় -> ঝড়ের
+function toBengaliGenitive(word) {
+    const norm = String(word || '').trim();
+    if (!norm) return '';
+    const lastChar = norm.slice(-1);
+    if (norm.endsWith('াঁ') || 'ািীুূেৈোৌআ'.includes(lastChar)) {
+        return norm + 'র';
+    }
+    if ('ইঈউঊএঐওঔং'.includes(lastChar)) {
+        return norm + 'য়ের';
+    }
+    if (lastChar === 'ৎ') {
+        return norm.slice(0, -1) + 'তের';
+    }
+    return norm + 'ের';
+}
+
+// আবহাওয়ার ধরন অনুযায়ী স্বাভাবিক বাংলা ক্রিয়াপদ (ঝড়/বৃষ্টি/বাতাস)
+function getHazardVerb(tierOrLabel, mode = 'upcoming') {
+    const key = String(tierOrLabel || '');
+    const isWind = key === 'severe_gale' || key === 'gale' || key.includes('হাওয়া');
+    const isStorm = key === 'thunderstorm' || key === 'thunderstorm_hail' || (key.includes('ঝড়') && !isWind);
+    const isSnow = key === 'sleet_snow' || key.includes('তুষার') || key.includes('হিম');
+
+    if (mode === 'ongoing') {
+        if (isWind) return 'বয়ে যাচ্ছে';
+        if (isStorm) return 'চলছে';
+        return 'হচ্ছে';
+    }
+    if (isWind) return 'বয়ে যেতে পারে';
+    if (isStorm || isSnow) return 'হতে পারে';
+    return 'শুরু হতে পারে';
 }

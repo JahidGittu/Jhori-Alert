@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.6.1"
+  APP_VERSION: "2.6.2"
 
 jobs:
   build-apk:
@@ -104,12 +104,14 @@ jobs:
           # ============================================
           # 1. WeatherCheckReceiver.java
           #    Doze-safe 15-min weather polling with minutely_15 + forecast_days=2,
-          #    unified alert rules matching app.js & sw.js 1:1, and leak-proof TTS
+          #    unified alert rules matching app.js & sw.js 1:1, authentic Bengali grammar,
+          #    and delegates voice playback to Foreground VoiceAlertService (survives 10s limit!)
           # ============================================
           cat > "$JAVA_DIR/WeatherCheckReceiver.java" << 'JAVAEOF'
           package com.jahidgittu.jhorialert;
 
           import android.app.AlarmManager;
+          import android.app.Notification;
           import android.app.NotificationChannel;
           import android.app.NotificationManager;
           import android.app.PendingIntent;
@@ -117,49 +119,33 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.SharedPreferences;
-          import android.media.AudioAttributes;
-          import android.media.AudioFocusRequest;
-          import android.media.AudioManager;
-          import android.media.MediaPlayer;
-          import android.media.Ringtone;
-          import android.media.RingtoneManager;
-          import android.net.Uri;
           import android.os.Build;
-          import android.os.Bundle;
-          import android.os.PowerManager;
           import android.os.VibrationEffect;
           import android.os.Vibrator;
-          import android.speech.tts.TextToSpeech;
-          import android.speech.tts.UtteranceProgressListener;
           import android.util.Log;
 
           import androidx.core.app.NotificationCompat;
+          import androidx.core.content.ContextCompat;
 
           import org.json.JSONArray;
           import org.json.JSONObject;
 
           import java.io.BufferedReader;
-          import java.io.File;
-          import java.io.FileOutputStream;
-          import java.io.InputStream;
           import java.io.InputStreamReader;
           import java.net.HttpURLConnection;
           import java.net.URL;
-          import java.net.URLEncoder;
+          import java.text.Normalizer;
           import java.text.SimpleDateFormat;
           import java.util.Date;
           import java.util.HashMap;
           import java.util.Locale;
           import java.util.Map;
           import java.util.TimeZone;
-          import java.util.concurrent.CountDownLatch;
-          import java.util.concurrent.TimeUnit;
-          import java.util.concurrent.atomic.AtomicBoolean;
 
           public class WeatherCheckReceiver extends BroadcastReceiver {
               private static final String TAG = "JhoriWeather";
-              private static final String CHANNEL_ID = "jhori_rain_alerts";
-              private static final String CHANNEL_NAME = "বৃষ্টি এলার্ট";
+              public static final String CHANNEL_ID = "jhori_rain_alerts";
+              public static final String CHANNEL_NAME = "বৃষ্টি এলার্ট";
               private static final long ALARM_INTERVAL_MS = 15L * 60L * 1000L; // 15 minutes
 
               @Override
@@ -359,7 +345,10 @@ jobs:
 
                   String rainType = getRainType(precipMmH, code, windSpeed, windGust);
                   boolean windOnly = !rainWorthy && windWorthy;
-                  String hourStr = formatHourBangla(slotDate);
+                  boolean severeHazard = (code >= 95) || windWorthy;
+                  String locIn = toBengaliLocative(areaName);
+                  String verb = getHazardVerb(rainType);
+                  String hourPoss = formatHourBangla(slotDate) + "র";
                   String slotKey = dayFmt.format(slotDate) + "_" + hourFmt.format(slotDate);
                   int notifIdBase = Math.abs(slotKey.hashCode()) % 10000;
                   long dedupWindowMs = 18L * 3600L * 1000L;
@@ -370,11 +359,13 @@ jobs:
                       long lastSent = prefs.getLong(key, 0L);
                       if (lastSent == 0L || (nowMs - lastSent) > dedupWindowMs) {
                           prefs.edit().putLong(key, nowMs).apply();
+                          String advice = severeHazard
+                              ? "নিরাপদ আশ্রয়ে থাকুন।"
+                              : "বাইরে গেলে ছাতা সাথে রাখুন এবং সতর্ক থাকুন।";
                           showNotification(context,
-                              windOnly ? "🌪️ ১ ঘন্টা আগে ঝড়ো হাওয়ার সতর্কতা" : "⏰ ১ ঘন্টা আগে সতর্কতা",
-                              areaName + "তে আর ১ ঘন্টার মধ্যে " + rainType + " শুরু হতে পারে (" + hourStr + ")। "
-                                  + (windOnly ? "নিরাপদ আশ্রয়ে থাকুন!" : "ছাতা ও সতর্কতা রাখুন!"),
-                              10000 + notifIdBase, windOnly);
+                              windOnly ? "🌪️ ১ ঘণ্টা আগে ঝড়ো হাওয়ার সতর্কতা" : "⏰ ১ ঘণ্টা আগে সতর্কতা",
+                              hourPoss + " দিকে, আর প্রায় ১ ঘণ্টার মধ্যে " + locIn + " " + rainType + " " + verb + "। " + advice,
+                              10000 + notifIdBase, severeHazard);
                       }
                       return true;
                   }
@@ -386,7 +377,7 @@ jobs:
                           prefs.edit().putLong(key, nowMs).apply();
                           showNotification(context,
                               windOnly ? "🌪️ ৩০ মিনিটে ঝড়ো হাওয়া!" : "⚠️ ৩০ মিনিটে বৃষ্টি!",
-                              areaName + "তে আর ৩০ মিনিটে " + rainType + " শুরু হতে পারে। নিরাপদ আশ্রয় নিন!",
+                              "সতর্কতা! আর ৩০ মিনিটে " + locIn + " " + rainType + " " + verb + "। বাইরে থাকলে নিরাপদ আশ্রয় নিন।",
                               20000 + notifIdBase, true);
                       }
                       return true;
@@ -399,7 +390,7 @@ jobs:
                           prefs.edit().putLong(key, nowMs).apply();
                           showNotification(context,
                               windOnly ? "🚨 ১৫ মিনিটে তীব্র ঝড়ো হাওয়া!" : "🚨 মাত্র ১৫ মিনিটে বৃষ্টি!",
-                              areaName + "তে মাত্র ১৫ মিনিটে " + rainType + " শুরু হতে পারে! এখনই নিরাপদ স্থানে থাকুন!",
+                              "জরুরি সতর্কতা! আর মাত্র ১৫ মিনিটে " + locIn + " " + rainType + " " + verb + "! এখনই নিরাপদ স্থানে থাকুন।",
                               30000 + notifIdBase, true);
                       }
                       return true;
@@ -408,8 +399,8 @@ jobs:
                   return false;
               }
 
-              private void showNotification(Context context, String title, String body,
-                                            int notificationId, boolean urgent) {
+              public static Notification buildAlertNotification(Context context, String title, String body,
+                                                                int notificationId, boolean urgent) {
                   createNotificationChannel(context);
 
                   Intent launchIntent = context.getPackageManager()
@@ -422,7 +413,7 @@ jobs:
                       launchIntent != null ? launchIntent : new Intent(),
                       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
-                  NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+                  return new NotificationCompat.Builder(context, CHANNEL_ID)
                       .setSmallIcon(android.R.drawable.ic_dialog_alert)
                       .setContentTitle(title)
                       .setContentText(body)
@@ -432,12 +423,19 @@ jobs:
                           ? new long[]{0, 300, 100, 300, 100, 500}
                           : new long[]{0, 200, 100, 200})
                       .setAutoCancel(true)
-                      .setContentIntent(pendingIntent);
+                      .setOnlyAlertOnce(true)
+                      .setContentIntent(pendingIntent)
+                      .build();
+              }
+
+              private void showNotification(Context context, String title, String body,
+                                            int notificationId, boolean urgent) {
+                  Notification notif = buildAlertNotification(context, title, body, notificationId, urgent);
 
                   NotificationManager manager = (NotificationManager)
                       context.getSystemService(Context.NOTIFICATION_SERVICE);
                   if (manager != null) {
-                      manager.notify(notificationId, builder.build());
+                      manager.notify(notificationId, notif);
                   }
 
                   if (urgent) {
@@ -457,269 +455,23 @@ jobs:
                       "CapacitorStorage", Context.MODE_PRIVATE);
                   String audioPref = prefs.getString("jhori_native_audio_enabled", "true");
                   if (!"false".equalsIgnoreCase(audioPref)) {
-                      playBanglaAlertSync(context, body, urgent);
-                  }
-              }
-
-              // 3-Tier Guaranteed Notification Voice Engine:
-              // Tier 1: Download Bengali Google TTS MP3 with proper User-Agent -> play local file
-              // Tier 2: Offline/Built-in Android Native TextToSpeech (bn-BD / bn-IN)
-              // Tier 3: Default system notification ringtone fallback (NEVER silent!)
-              private void playBanglaAlertSync(Context context, String text, boolean urgent) {
-                  PowerManager.WakeLock wakeLock = null;
-                  AudioManager audioManager = null;
-                  AudioFocusRequest focusRequest = null;
-                  boolean hasAudioFocus = false;
-                  int streamType = urgent ? AudioManager.STREAM_ALARM : AudioManager.STREAM_NOTIFICATION;
-                  int originalVolume = -1;
-                  boolean volumeChanged = false;
-
-                  try {
-                      PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
-                      if (pm != null) {
-                          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jhori:tts_playback");
-                          wakeLock.acquire(25L * 1000L);
-                      }
-
-                      AudioAttributes audioAttrs = new AudioAttributes.Builder()
-                          .setUsage(urgent ? AudioAttributes.USAGE_ALARM : AudioAttributes.USAGE_NOTIFICATION)
-                          .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                          .build();
-
-                      audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-                      if (audioManager != null) {
-                          // Request transient audio focus so playback routes cleanly even over media/idle
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                              focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                                  .setAudioAttributes(audioAttrs)
-                                  .build();
-                              hasAudioFocus = audioManager.requestAudioFocus(focusRequest)
-                                  == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-                          } else {
-                              hasAudioFocus = audioManager.requestAudioFocus(
-                                  null, streamType, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                                  == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-                          }
-
-                          if (urgent) {
-                              originalVolume = audioManager.getStreamVolume(streamType);
-                              int maxVolume = audioManager.getStreamMaxVolume(streamType);
-                              int targetVolume = Math.max(originalVolume, (int) Math.round(maxVolume * 0.85));
-                              audioManager.setStreamVolume(streamType, targetVolume, 0);
-                              volumeChanged = true;
-                          }
-                      }
-
-                      String cleanSpeech = text.replaceAll("[।()]", " ").replaceAll("\\s+", " ").trim();
-                      if (cleanSpeech.length() > 180) cleanSpeech = cleanSpeech.substring(0, 180);
-
-                      boolean spoken = tryPlayGoogleTtsFile(context, cleanSpeech, audioAttrs, streamType);
-                      if (!spoken) {
-                          Log.w(TAG, "Tier 1 Google TTS unavailable; switching to Tier 2 Android Native TTS");
-                          spoken = tryPlayNativeAndroidTts(context, cleanSpeech, audioAttrs);
-                      }
-                      if (!spoken) {
-                          Log.w(TAG, "Tier 2 Native TTS unavailable; playing Tier 3 system notification tone");
-                          playFallbackTone(context, urgent);
-                      }
-                  } catch (Exception e) {
-                      Log.e(TAG, "TTS alert error: " + e.getMessage(), e);
-                  } finally {
-                      if (audioManager != null && hasAudioFocus) {
-                          try {
-                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
-                                  audioManager.abandonAudioFocusRequest(focusRequest);
-                              } else {
-                                  audioManager.abandonAudioFocus(null);
-                              }
-                          } catch (Exception ignored) {}
-                      }
-                      if (audioManager != null && volumeChanged && originalVolume >= 0) {
-                          try {
-                              audioManager.setStreamVolume(streamType, originalVolume, 0);
-                          } catch (Exception ignored) {}
-                      }
-                      if (wakeLock != null && wakeLock.isHeld()) {
-                          try {
-                              wakeLock.release();
-                          } catch (Exception ignored) {}
+                      // Delegate playback to short-lived Foreground VoiceAlertService so Android's
+                      // 10-second BroadcastReceiver timeout NEVER kills Bengali voice mid-speech!
+                      try {
+                          Intent svcIntent = new Intent(context, VoiceAlertService.class);
+                          svcIntent.putExtra(VoiceAlertService.EXTRA_TITLE, title);
+                          svcIntent.putExtra(VoiceAlertService.EXTRA_BODY, body);
+                          svcIntent.putExtra(VoiceAlertService.EXTRA_NOTIF_ID, notificationId);
+                          svcIntent.putExtra(VoiceAlertService.EXTRA_URGENT, urgent);
+                          ContextCompat.startForegroundService(context, svcIntent);
+                      } catch (Exception e) {
+                          Log.w(TAG, "ForegroundService start blocked by OEM, using direct playback fallback: " + e.getMessage());
+                          VoiceAlertService.playBanglaAlertSync(context, body, urgent);
                       }
                   }
               }
 
-              private boolean tryPlayGoogleTtsFile(Context context, String ttsText, AudioAttributes audioAttrs, int streamType) {
-                  File tempMp3 = null;
-                  MediaPlayer mediaPlayer = null;
-                  HttpURLConnection conn = null;
-                  try {
-                      String encoded = URLEncoder.encode(ttsText, "UTF-8");
-                      String ttsUrl = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=bn&q=" + encoded;
-
-                      URL url = new URL(ttsUrl);
-                      conn = (HttpURLConnection) url.openConnection();
-                      conn.setRequestMethod("GET");
-                      conn.setConnectTimeout(4500);
-                      conn.setReadTimeout(4500);
-                      conn.setInstanceFollowRedirects(true);
-                      conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36");
-
-                      int status = conn.getResponseCode();
-                      if (status != 200) {
-                          Log.w(TAG, "Google TTS HTTP status: " + status);
-                          return false;
-                      }
-
-                      tempMp3 = new File(context.getCacheDir(), "jhori_alert_tts.mp3");
-                      try (InputStream in = conn.getInputStream();
-                           FileOutputStream out = new FileOutputStream(tempMp3)) {
-                          byte[] buf = new byte[4096];
-                          int n;
-                          while ((n = in.read(buf)) != -1) {
-                              out.write(buf, 0, n);
-                          }
-                      }
-
-                      if (!tempMp3.exists() || tempMp3.length() < 500) {
-                          Log.w(TAG, "Google TTS returned invalid/empty audio payload");
-                          return false;
-                      }
-
-                      final CountDownLatch doneLatch = new CountDownLatch(1);
-                      final AtomicBoolean playedOk = new AtomicBoolean(false);
-
-                      mediaPlayer = new MediaPlayer();
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                          mediaPlayer.setAudioAttributes(audioAttrs);
-                      } else {
-                          mediaPlayer.setAudioStreamType(streamType);
-                      }
-                      mediaPlayer.setDataSource(tempMp3.getAbsolutePath());
-                      mediaPlayer.setOnCompletionListener(mp -> {
-                          playedOk.set(true);
-                          doneLatch.countDown();
-                      });
-                      mediaPlayer.setOnErrorListener((mp, what, extra) -> {
-                          Log.e(TAG, "Local MP3 MediaPlayer error: " + what + "/" + extra);
-                          doneLatch.countDown();
-                          return true;
-                      });
-                      mediaPlayer.prepare();
-                      mediaPlayer.start();
-
-                      doneLatch.await(12, TimeUnit.SECONDS);
-                      return playedOk.get();
-                  } catch (Exception e) {
-                      Log.w(TAG, "Tier 1 Google TTS failed: " + e.getMessage());
-                      return false;
-                  } finally {
-                      if (conn != null) conn.disconnect();
-                      if (mediaPlayer != null) {
-                          try { if (mediaPlayer.isPlaying()) mediaPlayer.stop(); } catch (Exception ignored) {}
-                          try { mediaPlayer.release(); } catch (Exception ignored) {}
-                      }
-                      if (tempMp3 != null && tempMp3.exists()) {
-                          try { tempMp3.delete(); } catch (Exception ignored) {}
-                      }
-                  }
-              }
-
-              private boolean tryPlayNativeAndroidTts(Context context, String text, AudioAttributes audioAttrs) {
-                  final CountDownLatch initLatch = new CountDownLatch(1);
-                  final CountDownLatch speakLatch = new CountDownLatch(1);
-                  final AtomicBoolean ready = new AtomicBoolean(false);
-                  final AtomicBoolean spokenOk = new AtomicBoolean(false);
-                  final TextToSpeech[] ttsHolder = new TextToSpeech[1];
-
-                  try {
-                      ttsHolder[0] = new TextToSpeech(context.getApplicationContext(), status -> {
-                          if (status == TextToSpeech.SUCCESS) {
-                              ready.set(true);
-                          }
-                          initLatch.countDown();
-                      });
-
-                      if (!initLatch.await(3, TimeUnit.SECONDS) || !ready.get() || ttsHolder[0] == null) {
-                          return false;
-                      }
-
-                      TextToSpeech tts = ttsHolder[0];
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                          tts.setAudioAttributes(audioAttrs);
-                      }
-
-                      Locale[] locales = new Locale[]{
-                          new Locale("bn", "BD"),
-                          new Locale("bn", "IN"),
-                          new Locale("bn")
-                      };
-                      boolean localeSet = false;
-                      for (Locale loc : locales) {
-                          int res = tts.setLanguage(loc);
-                          if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
-                              localeSet = true;
-                              break;
-                          }
-                      }
-                      if (!localeSet) {
-                          Log.w(TAG, "No Bengali language pack available in Android TTS");
-                          return false;
-                      }
-
-                      tts.setSpeechRate(0.95f);
-                      tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                          @Override
-                          public void onStart(String utteranceId) {}
-
-                          @Override
-                          public void onDone(String utteranceId) {
-                              spokenOk.set(true);
-                              speakLatch.countDown();
-                          }
-
-                          @Override
-                          public void onError(String utteranceId) {
-                              speakLatch.countDown();
-                          }
-                      });
-
-                      Bundle params = new Bundle();
-                      int queued = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "jhori_alert_utt");
-                      if (queued != TextToSpeech.SUCCESS) return false;
-
-                      speakLatch.await(12, TimeUnit.SECONDS);
-                      return spokenOk.get();
-                  } catch (Exception e) {
-                      Log.w(TAG, "Tier 2 Native TTS failed: " + e.getMessage());
-                      return false;
-                  } finally {
-                      if (ttsHolder[0] != null) {
-                          try { ttsHolder[0].stop(); } catch (Exception ignored) {}
-                          try { ttsHolder[0].shutdown(); } catch (Exception ignored) {}
-                      }
-                  }
-              }
-
-              private void playFallbackTone(Context context, boolean urgent) {
-                  try {
-                      Uri toneUri = RingtoneManager.getDefaultUri(
-                          urgent ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_NOTIFICATION);
-                      if (toneUri == null) {
-                          toneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
-                      }
-                      if (toneUri != null) {
-                          Ringtone ringtone = RingtoneManager.getRingtone(context, toneUri);
-                          if (ringtone != null) {
-                              ringtone.play();
-                              Thread.sleep(2500);
-                              ringtone.stop();
-                          }
-                      }
-                  } catch (Exception e) {
-                      Log.w(TAG, "Fallback tone error: " + e.getMessage());
-                  }
-              }
-
-              private void createNotificationChannel(Context context) {
+              public static void createNotificationChannel(Context context) {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       NotificationChannel channel = new NotificationChannel(
                           CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH);
@@ -733,6 +485,39 @@ jobs:
                           manager.createNotificationChannel(channel);
                       }
                   }
+              }
+
+              // Authentic Bengali Locative (1:1 match with data.js & sw.js):
+              // রায়পুর -> রায়পুরে, চট্টগ্রাম -> চট্টগ্রামে, সুনামগঞ্জ -> সুনামগঞ্জে, ঢাকা -> ঢাকায়, নওগাঁ -> নওগাঁয়
+              private String toBengaliLocative(String placeName) {
+                  if (placeName == null) return "আপনার এলাকায়";
+                  String raw = placeName.trim();
+                  if (raw.isEmpty()) return "আপনার এলাকায়";
+                  String norm = Normalizer.normalize(raw, Normalizer.Form.NFC);
+                  char last = norm.charAt(norm.length() - 1);
+                  if (last < 0x0980 || last > 0x09FF) {
+                      return norm + " এলাকায়";
+                  }
+                  if (norm.endsWith("াঁ") || last == 'া' || last == 'আ') {
+                      return norm + "য়";
+                  }
+                  if ("িীুূেৈোৌ".indexOf(last) >= 0) {
+                      return norm + "তে";
+                  }
+                  if ("ইঈউঊএঐওঔং".indexOf(last) >= 0) {
+                      return norm + "য়ে";
+                  }
+                  if (last == 'ৎ') {
+                      return norm.substring(0, norm.length() - 1) + "তে";
+                  }
+                  return norm + "ে";
+              }
+
+              private String getHazardVerb(String rainType) {
+                  if (rainType == null) return "শুরু হতে পারে";
+                  if (rainType.contains("হাওয়া")) return "বয়ে যেতে পারে";
+                  if (rainType.contains("ঝড়") || rainType.contains("তুষার") || rainType.contains("শিলা")) return "হতে পারে";
+                  return "শুরু হতে পারে";
               }
 
               // Matches app.js & sw.js 1:1 (All-Season: Thunder, Cyclone Gales, Rain, Sleet/Snow)
@@ -869,7 +654,473 @@ jobs:
           JAVAEOF
 
           # ============================================
-          # 2. BootReceiver.java
+          # 2. VoiceAlertService.java
+          #    Short-lived Foreground Service (mediaPlayback) so Android's 10s BroadcastReceiver
+          #    limit NEVER kills Bengali voice playback mid-download or mid-speech!
+          #    Preserves full Bengali punctuation (। , ! ?) for human newsreader cadence.
+          # ============================================
+          cat > "$JAVA_DIR/VoiceAlertService.java" << 'JAVAEOF'
+          package com.jahidgittu.jhorialert;
+
+          import android.app.Notification;
+          import android.app.NotificationManager;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.media.AudioAttributes;
+          import android.media.AudioFocusRequest;
+          import android.media.AudioManager;
+          import android.media.MediaPlayer;
+          import android.media.Ringtone;
+          import android.media.RingtoneManager;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.IBinder;
+          import android.os.PowerManager;
+          import android.speech.tts.TextToSpeech;
+          import android.speech.tts.UtteranceProgressListener;
+          import android.util.Log;
+
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.net.URLEncoder;
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.Locale;
+          import java.util.concurrent.CountDownLatch;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+          import java.util.concurrent.TimeUnit;
+          import java.util.concurrent.atomic.AtomicBoolean;
+          import java.util.regex.Matcher;
+          import java.util.regex.Pattern;
+
+          public class VoiceAlertService extends Service {
+              private static final String TAG = "JhoriVoice";
+              public static final String EXTRA_TITLE = "extra_title";
+              public static final String EXTRA_BODY = "extra_body";
+              public static final String EXTRA_NOTIF_ID = "extra_notif_id";
+              public static final String EXTRA_URGENT = "extra_urgent";
+
+              private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
+              }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  String title = (intent != null && intent.getStringExtra(EXTRA_TITLE) != null)
+                      ? intent.getStringExtra(EXTRA_TITLE) : "ঝড়ি এলার্ট";
+                  String body = (intent != null && intent.getStringExtra(EXTRA_BODY) != null)
+                      ? intent.getStringExtra(EXTRA_BODY) : "";
+                  int notifId = (intent != null) ? intent.getIntExtra(EXTRA_NOTIF_ID, 20001) : 20001;
+                  boolean urgent = (intent != null) && intent.getBooleanExtra(EXTRA_URGENT, true);
+
+                  Notification notif = WeatherCheckReceiver.buildAlertNotification(
+                      this, title, body, notifId, urgent);
+
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          startForeground(notifId, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                      } else {
+                          startForeground(notifId, notif);
+                      }
+                  } catch (Exception e) {
+                      Log.w(TAG, "startForeground failed: " + e.getMessage());
+                  }
+
+                  final Context appCtx = getApplicationContext();
+                  executor.execute(() -> {
+                      try {
+                          if (!body.isEmpty()) {
+                              playBanglaAlertSync(appCtx, body, urgent);
+                          }
+                      } catch (Exception e) {
+                          Log.e(TAG, "VoiceAlertService playback error: " + e.getMessage(), e);
+                      } finally {
+                          try {
+                              // Detach foreground while keeping the alert notification visible in the tray!
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                  stopForeground(STOP_FOREGROUND_DETACH);
+                              } else {
+                                  stopForeground(false);
+                              }
+                          } catch (Exception ignored) {}
+                          stopSelf(startId);
+                      }
+                  });
+
+                  return START_NOT_STICKY;
+              }
+
+              @Override
+              public void onDestroy() {
+                  executor.shutdownNow();
+                  super.onDestroy();
+              }
+
+              // 3-Tier Guaranteed Notification Voice Engine:
+              // Tier 1: Chunked Bengali Google TTS MP3 (<=105 chars, preserving । , ! ?)
+              // Tier 2: Offline/Built-in Android Native TextToSpeech (6s Doze cold-start + KEY_PARAM_STREAM)
+              // Tier 3: System alarm/notification ringtone fallback (NEVER silent!)
+              public static void playBanglaAlertSync(Context context, String text, boolean urgent) {
+                  PowerManager.WakeLock wakeLock = null;
+                  AudioManager audioManager = null;
+                  AudioFocusRequest focusRequest = null;
+                  boolean hasAudioFocus = false;
+                  int streamType = AudioManager.STREAM_ALARM;
+                  int originalVolume = -1;
+                  boolean volumeChanged = false;
+
+                  try {
+                      audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+
+                      // For non-urgent 60-min alerts, respect explicit full Do Not Disturb / Silent mode
+                      if (!urgent) {
+                          boolean fullDnd = false;
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              NotificationManager nm = (NotificationManager)
+                                  context.getSystemService(Context.NOTIFICATION_SERVICE);
+                              if (nm != null && nm.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_NONE) {
+                                  fullDnd = true;
+                              }
+                          }
+                          boolean ringerSilent = (audioManager != null
+                              && audioManager.getRingerMode() == AudioManager.RINGER_MODE_SILENT);
+                          if (fullDnd || ringerSilent) {
+                              Log.d(TAG, "Non-urgent 60m voice skipped due to explicit DND/Silent mode");
+                              return;
+                          }
+                      }
+
+                      PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+                      if (pm != null) {
+                          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "jhori:voice_alert_service");
+                          wakeLock.acquire(35L * 1000L);
+                      }
+
+                      AudioAttributes audioAttrs = new AudioAttributes.Builder()
+                          .setUsage(AudioAttributes.USAGE_ALARM)
+                          .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                          .build();
+
+                      if (audioManager != null) {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                              focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                                  .setAudioAttributes(audioAttrs)
+                                  .build();
+                              hasAudioFocus = audioManager.requestAudioFocus(focusRequest)
+                                  == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+                          } else {
+                              hasAudioFocus = audioManager.requestAudioFocus(
+                                  null, streamType, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                                  == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+                          }
+
+                          originalVolume = audioManager.getStreamVolume(streamType);
+                          int maxVolume = audioManager.getStreamMaxVolume(streamType);
+                          double floorRatio = urgent ? 0.85 : 0.65;
+                          int targetVolume = Math.max(originalVolume, (int) Math.round(maxVolume * floorRatio));
+                          audioManager.setStreamVolume(streamType, targetVolume, 0);
+                          volumeChanged = true;
+                      }
+
+                      String cleanSpeech = sanitizeBengaliForSpeech(text);
+                      if (cleanSpeech.isEmpty()) return;
+
+                      boolean spoken = tryPlayGoogleTtsChunks(context, cleanSpeech, audioAttrs, streamType);
+                      if (!spoken) {
+                          Log.w(TAG, "Tier 1 Google TTS unavailable; switching to Tier 2 Android Native TTS");
+                          spoken = tryPlayNativeAndroidTts(context, cleanSpeech, audioAttrs, streamType);
+                      }
+                      if (!spoken) {
+                          Log.w(TAG, "Tier 2 Native TTS unavailable; playing Tier 3 system tone");
+                          playFallbackTone(context, audioAttrs, urgent);
+                      }
+                  } catch (Exception e) {
+                      Log.e(TAG, "TTS alert error: " + e.getMessage(), e);
+                  } finally {
+                      if (audioManager != null && hasAudioFocus) {
+                          try {
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
+                                  audioManager.abandonAudioFocusRequest(focusRequest);
+                              } else {
+                                  audioManager.abandonAudioFocus(null);
+                              }
+                          } catch (Exception ignored) {}
+                      }
+                      if (audioManager != null && volumeChanged && originalVolume >= 0) {
+                          try {
+                              audioManager.setStreamVolume(streamType, originalVolume, 0);
+                          } catch (Exception ignored) {}
+                      }
+                      if (wakeLock != null && wakeLock.isHeld()) {
+                          try {
+                              wakeLock.release();
+                          } catch (Exception ignored) {}
+                      }
+                  }
+              }
+
+              // Preserves real Bengali punctuation (। , ! ?) for natural newsreader pauses & intonation
+              private static String sanitizeBengaliForSpeech(String text) {
+                  if (text == null) return "";
+                  String s = text
+                      .replaceAll("[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\uFE0F]", "")
+                      .replaceAll("(^|[\\s(])-([০-৯0-9]+)", "$1মাইনাস $2")
+                      .replaceAll("([০-৯0-9]+)\\.([০-৯0-9]+)", "$1 দশমিক $2")
+                      .replace("ঘন্টা", "ঘণ্টা")
+                      .replace("মি.মি./ঘণ্টা", "মিলিমিটার প্রতি ঘণ্টা")
+                      .replace("কি.মি./ঘণ্টা", "কিলোমিটার প্রতি ঘণ্টা")
+                      .replace("মি.মি.", "মিলিমিটার")
+                      .replace("কি.মি.", "কিলোমিটার")
+                      .replace("°C", " ডিগ্রি সেলসিয়াস")
+                      .replace("°", " ডিগ্রি")
+                      .replaceAll("\\s*/\\s*", " অথবা ")
+                      .replaceAll("\\(([^)]+)\\)", ", $1, ")
+                      .replaceAll("[–—]", ", ")
+                      .replaceAll(",\\s*,+", ", ")
+                      .replaceAll(",\\s*([।!?])", "$1")
+                      .replaceAll("\\s+([।,!?])", "$1")
+                      .replaceAll("\\s+", " ")
+                      .trim();
+                  return s;
+              }
+
+              private static List<String> splitBengaliChunks(String text, int maxLen) {
+                  List<String> chunks = new ArrayList<>();
+                  if (text == null || text.isEmpty()) return chunks;
+                  Matcher m = Pattern.compile("[^।!?\\n]+[।!?]?").matcher(text);
+                  StringBuilder cur = new StringBuilder();
+                  while (m.find()) {
+                      String sent = m.group().trim();
+                      if (sent.isEmpty()) continue;
+                      if (cur.length() == 0) {
+                          if (sent.length() <= maxLen) {
+                              cur.append(sent);
+                          } else {
+                              chunks.add(sent.substring(0, maxLen));
+                          }
+                      } else if (cur.length() + 1 + sent.length() <= maxLen) {
+                          cur.append(' ').append(sent);
+                      } else {
+                          chunks.add(cur.toString());
+                          cur.setLength(0);
+                          cur.append(sent.length() <= maxLen ? sent : sent.substring(0, maxLen));
+                      }
+                  }
+                  if (cur.length() > 0) chunks.add(cur.toString());
+                  return chunks;
+              }
+
+              private static boolean tryPlayGoogleTtsChunks(Context context, String ttsText,
+                                                            AudioAttributes audioAttrs, int streamType) {
+                  List<String> chunks = splitBengaliChunks(ttsText, 105);
+                  if (chunks.isEmpty()) return false;
+                  boolean anyPlayed = false;
+                  for (int i = 0; i < chunks.size(); i++) {
+                      boolean ok = playSingleGoogleTtsChunk(context, chunks.get(i), i, audioAttrs, streamType);
+                      if (!ok) {
+                          return anyPlayed;
+                      }
+                      anyPlayed = true;
+                  }
+                  return anyPlayed;
+              }
+
+              private static boolean playSingleGoogleTtsChunk(Context context, String chunkText, int idx,
+                                                              AudioAttributes audioAttrs, int streamType) {
+                  File tempMp3 = null;
+                  MediaPlayer mediaPlayer = null;
+                  HttpURLConnection conn = null;
+                  try {
+                      String encoded = URLEncoder.encode(chunkText, "UTF-8");
+                      String ttsUrl = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=bn&q=" + encoded;
+
+                      URL url = new URL(ttsUrl);
+                      conn = (HttpURLConnection) url.openConnection();
+                      conn.setRequestMethod("GET");
+                      conn.setConnectTimeout(6000);
+                      conn.setReadTimeout(6000);
+                      conn.setInstanceFollowRedirects(true);
+                      conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36");
+
+                      int status = conn.getResponseCode();
+                      if (status != 200) {
+                          Log.w(TAG, "Google TTS HTTP status: " + status);
+                          return false;
+                      }
+
+                      tempMp3 = new File(context.getCacheDir(), "jhori_alert_tts_" + idx + ".mp3");
+                      try (InputStream in = conn.getInputStream();
+                           FileOutputStream out = new FileOutputStream(tempMp3)) {
+                          byte[] buf = new byte[4096];
+                          int n;
+                          while ((n = in.read(buf)) != -1) {
+                              out.write(buf, 0, n);
+                          }
+                      }
+
+                      if (!tempMp3.exists() || tempMp3.length() < 500) {
+                          Log.w(TAG, "Google TTS returned invalid/empty audio payload");
+                          return false;
+                      }
+
+                      final CountDownLatch doneLatch = new CountDownLatch(1);
+                      final AtomicBoolean playedOk = new AtomicBoolean(false);
+
+                      mediaPlayer = new MediaPlayer();
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          mediaPlayer.setAudioAttributes(audioAttrs);
+                      } else {
+                          mediaPlayer.setAudioStreamType(streamType);
+                      }
+                      mediaPlayer.setVolume(1.0f, 1.0f);
+                      mediaPlayer.setDataSource(tempMp3.getAbsolutePath());
+                      mediaPlayer.setOnCompletionListener(mp -> {
+                          playedOk.set(true);
+                          doneLatch.countDown();
+                      });
+                      mediaPlayer.setOnErrorListener((mp, what, extra) -> {
+                          Log.e(TAG, "Local MP3 MediaPlayer error: " + what + "/" + extra);
+                          doneLatch.countDown();
+                          return true;
+                      });
+                      mediaPlayer.prepare();
+                      mediaPlayer.start();
+
+                      doneLatch.await(16, TimeUnit.SECONDS);
+                      return playedOk.get();
+                  } catch (Exception e) {
+                      Log.w(TAG, "Tier 1 Google TTS chunk failed: " + e.getMessage());
+                      return false;
+                  } finally {
+                      if (conn != null) conn.disconnect();
+                      if (mediaPlayer != null) {
+                          try { if (mediaPlayer.isPlaying()) mediaPlayer.stop(); } catch (Exception ignored) {}
+                          try { mediaPlayer.release(); } catch (Exception ignored) {}
+                      }
+                      if (tempMp3 != null && tempMp3.exists()) {
+                          try { tempMp3.delete(); } catch (Exception ignored) {}
+                      }
+                  }
+              }
+
+              private static boolean tryPlayNativeAndroidTts(Context context, String text,
+                                                             AudioAttributes audioAttrs, int streamType) {
+                  final CountDownLatch initLatch = new CountDownLatch(1);
+                  final CountDownLatch speakLatch = new CountDownLatch(1);
+                  final AtomicBoolean ready = new AtomicBoolean(false);
+                  final AtomicBoolean spokenOk = new AtomicBoolean(false);
+                  final TextToSpeech[] ttsHolder = new TextToSpeech[1];
+
+                  try {
+                      ttsHolder[0] = new TextToSpeech(context.getApplicationContext(), status -> {
+                          if (status == TextToSpeech.SUCCESS) {
+                              ready.set(true);
+                          }
+                          initLatch.countDown();
+                      });
+
+                      // 6s cold-start timeout survives Doze wakeup of Google Speech Services
+                      if (!initLatch.await(6, TimeUnit.SECONDS) || !ready.get() || ttsHolder[0] == null) {
+                          return false;
+                      }
+
+                      TextToSpeech tts = ttsHolder[0];
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          tts.setAudioAttributes(audioAttrs);
+                      }
+
+                      Locale[] locales = new Locale[]{
+                          new Locale("bn", "BD"),
+                          new Locale("bn", "IN"),
+                          new Locale("bn")
+                      };
+                      boolean localeSet = false;
+                      for (Locale loc : locales) {
+                          int res = tts.setLanguage(loc);
+                          if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                              localeSet = true;
+                              break;
+                          }
+                      }
+                      if (!localeSet) {
+                          Log.w(TAG, "No Bengali language pack available in Android TTS");
+                          return false;
+                      }
+
+                      tts.setSpeechRate(0.94f);
+                      tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                          @Override
+                          public void onStart(String utteranceId) {}
+
+                          @Override
+                          public void onDone(String utteranceId) {
+                              spokenOk.set(true);
+                              speakLatch.countDown();
+                          }
+
+                          @Override
+                          public void onError(String utteranceId) {
+                              speakLatch.countDown();
+                          }
+                      });
+
+                      // Explicitly bind KEY_PARAM_STREAM + MAX volume for Xiaomi/Samsung/Vivo ROMs
+                      Bundle params = new Bundle();
+                      params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, streamType);
+                      params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+                      int queued = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "jhori_alert_utt");
+                      if (queued != TextToSpeech.SUCCESS) return false;
+
+                      speakLatch.await(22, TimeUnit.SECONDS);
+                      return spokenOk.get();
+                  } catch (Exception e) {
+                      Log.w(TAG, "Tier 2 Native TTS failed: " + e.getMessage());
+                      return false;
+                  } finally {
+                      if (ttsHolder[0] != null) {
+                          try { ttsHolder[0].stop(); } catch (Exception ignored) {}
+                          try { ttsHolder[0].shutdown(); } catch (Exception ignored) {}
+                      }
+                  }
+              }
+
+              private static void playFallbackTone(Context context, AudioAttributes audioAttrs, boolean urgent) {
+                  try {
+                      Uri toneUri = RingtoneManager.getDefaultUri(
+                          urgent ? RingtoneManager.TYPE_ALARM : RingtoneManager.TYPE_NOTIFICATION);
+                      if (toneUri == null) {
+                          toneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                      }
+                      if (toneUri != null) {
+                          Ringtone ringtone = RingtoneManager.getRingtone(context, toneUri);
+                          if (ringtone != null) {
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                  ringtone.setAudioAttributes(audioAttrs);
+                              }
+                              ringtone.play();
+                              Thread.sleep(2500);
+                              ringtone.stop();
+                          }
+                      }
+                  } catch (Exception e) {
+                      Log.w(TAG, "Fallback tone error: " + e.getMessage());
+                  }
+              }
+          }
+          JAVAEOF
+
+          # ============================================
+          # 3. BootReceiver.java
           # ============================================
           cat > "$JAVA_DIR/BootReceiver.java" << 'JAVAEOF'
           package com.jahidgittu.jhorialert;
@@ -994,7 +1245,9 @@ jobs:
             'android.permission.VIBRATE',
             'android.permission.WAKE_LOCK',
             'android.permission.POST_NOTIFICATIONS',
-            'android.permission.SCHEDULE_EXACT_ALARM'
+            'android.permission.SCHEDULE_EXACT_ALARM',
+            'android.permission.FOREGROUND_SERVICE',
+            'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK'
           ];
 
           const toInject = permissions
@@ -1020,6 +1273,12 @@ jobs:
 
           if (!xml.includes('android:name=".WeatherCheckReceiver"')) {
             const receivers = [
+              '',
+              '        <!-- Foreground Voice Alert Service (survives 10s BroadcastReceiver limit) -->',
+              '        <service android:name=".VoiceAlertService"',
+              '            android:enabled="true"',
+              '            android:exported="false"',
+              '            android:foregroundServiceType="mediaPlayback" />',
               '',
               '        <!-- Weather Check Alarm Receiver -->',
               '        <receiver android:name=".WeatherCheckReceiver"',
@@ -1116,7 +1375,7 @@ jobs:
           const storePassword = process.env.KEYSTORE_STORE_PASSWORD || 'jhorialert2026';
           const keyAlias = process.env.KEYSTORE_KEY_ALIAS || 'jhorialert';
           const keyPassword = process.env.KEYSTORE_KEY_PASSWORD || 'jhorialert2026';
-          const appVersion = process.env.APP_VERSION || '2.6.1';
+          const appVersion = process.env.APP_VERSION || '2.6.2';
           const runNumber = process.env.RUN_NUMBER || '1';
 
           const escapeGroovy = (v) => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -1210,7 +1469,7 @@ jobs:
           const fs = require('fs');
           const token = process.env.PUBLIC_TOKEN;
           const repo = 'JahidGittu/Jhori-Alert-App';
-          const appVersion = process.env.APP_VERSION || '2.6.1';
+          const appVersion = process.env.APP_VERSION || '2.6.2';
           const apkFileName = `Jhori-Alert-v${appVersion}.apk`;
           const apkPath = `output/${apkFileName}`;
           const runNum = process.env.RUN_NUMBER || '1';
@@ -1247,7 +1506,7 @@ jobs:
               '- ⚡ **উচ্চ-অগ্রাধিকার বজ্রঝড় ও শিলাবৃষ্টি এলার্ট:** চলমান সাধারণ বৃষ্টি কখনোই আসন্ন বজ্রঝড়/শিলাবৃষ্টি বা `hourly` বজ্র-সেলকে ঢেকে রাখবে না',
               '- 🌅 **জ্যোতির্বৈজ্ঞানিক সূর্যোদয়/সূর্যাস্ত ও Hero-Hourly ১০০% সিঙ্ক:** গ্রীষ্ম ও শীতে সকাল-সন্ধ্যায় আইকন ও বর্ণনায় কোনো অমিল নেই',
               '- 🛡️ **জিরো-নাল সেফটি ও মধ্যরাত স্প্যাম-ফ্রি ডিডুপ:** API-তে `null` ডেটা বা রাত ১১:৩০→১২:৩০ ক্রসওভারে কোনো ভুল কুয়াশা বা ডুপ্লিকেট এলার্ট নয়',
-              '- 🔊 **৩-স্তরের গ্যারান্টিড বাংলা ভয়েস এলার্ট ও হাইব্রিড অটো-লোকেশন:** Google TTS → Android Native TTS → সিস্টেম রিংটোন + GPS/BD নেটওয়ার্ক লোকেশন',
+              '- 🔊 **নন-স্টপ Foreground `VoiceAlertService` ও সংবাদপাঠক-মানের বাংলা ভয়েস:** ১০-সেকেন্ড OS লিমিটে ভয়েস আর কাটবে না; ১৫/৩০/৬০ মিনিট সব এলার্টে গ্যারান্টিড ভয়েস, শুদ্ধ বাংলা বিভক্তি (`রায়পুরে`, `চট্টগ্রামে`, `সুনামগঞ্জে`) ও পূর্ণ দাঁড়ি/কমা/বিস্ময় বিরতি',
               '',
               '---',
               '### 📦 বিল্ড তথ্য:',
@@ -1369,7 +1628,7 @@ jobs:
             - ⚡ **উচ্চ-অগ্রাধিকার বজ্রঝড় ও শিলাবৃষ্টি এলার্ট:** চলমান সাধারণ বৃষ্টি কখনোই আসন্ন বজ্রঝড়/শিলাবৃষ্টি বা `hourly` বজ্র-সেলকে ঢেকে রাখবে না
             - 🌅 **জ্যোতির্বৈজ্ঞানিক সূর্যোদয়/সূর্যাস্ত ও Hero-Hourly ১০০% সিঙ্ক:** গ্রীষ্ম ও শীতে সকাল-সন্ধ্যায় আইকন ও বর্ণনায় কোনো অমিল নেই
             - 🛡️ **জিরো-নাল সেফটি ও মধ্যরাত স্প্যাম-ফ্রি ডিডুপ:** API `null` সেফটি ও ১৮-ঘণ্টা টাইমস্ট্যাম্প ডিডুপ
-            - 🔊 **৩-স্তরের গ্যারান্টিড বাংলা ভয়েস এলার্ট ও ভার্সনড APK (`Jhori-Alert-v${{ env.APP_VERSION }}.apk`)**
+            - 🔊 **Foreground `VoiceAlertService` ও সংবাদপাঠক-মানের বাংলা ভয়েস:** ১০-সেকেন্ড লিমিটে ভয়েস কাটবে না, শুদ্ধ বাংলা বিভক্তি (`রায়পুরে`, `চট্টগ্রামে`, `সুনামগঞ্জে`), পূর্ণ দাঁড়ি/কমা/বিস্ময় বিরতি ও ভার্সনড APK (`Jhori-Alert-v${{ env.APP_VERSION }}.apk`)
           files: output/Jhori-Alert-v*.apk
           draft: false
           prerelease: false
