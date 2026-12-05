@@ -17,7 +17,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <!-- FontAwesome 6 Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=2.5.2">
+    <link rel="stylesheet" href="style.css?v=2.6.0">
 </head>
 <body>
     <!-- Hidden Update Banner (shows only when new version available) -->
@@ -174,6 +174,7 @@
                             <div class="weather-temp-group">
                                 <div class="temp-large" id="current-temp">-°</div>
                                 <div class="weather-desc" id="weather-desc">ডেটা লোড হচ্ছে...</div>
+                                <div class="weather-feels" id="weather-feels" style="display:none;"></div>
                             </div>
                             <div class="live-clock" id="live-clock">
                                 <div class="clock-time" id="clock-time">--:--</div>
@@ -347,7 +348,7 @@
                     <div class="update-status-panel">
                         <div class="version-info-row">
                             <span class="version-label">ইনস্টলড ভার্সন:</span>
-                            <span class="version-badge" id="current-version-badge">v2.5.2</span>
+                            <span class="version-badge" id="current-version-badge">v2.6.0</span>
                         </div>
 
                         <div id="manual-update-feedback" class="update-feedback-box" style="display: none;"></div>
@@ -436,8 +437,8 @@
         </div>
     </div>
 
-    <script src="data.js?v=2.5.2"></script>
-    <script src="app.js?v=2.5.2"></script>
+    <script src="data.js?v=2.6.0"></script>
+    <script src="app.js?v=2.6.0"></script>
     <script>
         // Service Worker Registration for PWA/Browser (Disabled in Native Capacitor App to prevent stale cache)
         const isCapacitorNative = !!window.Capacitor || window.location.protocol.startsWith('capacitor') || window.location.protocol === 'file:';

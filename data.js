@@ -850,11 +850,18 @@ const BD_DIVISIONS = {
 };
 
 // ============================================
-// অ্যাপ কনস্ট্যান্ট ও সময়/ভাষা হেল্পার (v2.5.0)
+// অ্যাপ কনস্ট্যান্ট ও সময়/ভাষা হেল্পার (v2.6.0)
 // ============================================
 
-const JHORI_APP_VERSION = '2.5.2';
+const JHORI_APP_VERSION = '2.6.0';
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000; // Asia/Dhaka = স্থায়ী UTC+06:00 (DST নেই)
+
+// নিরাপদ সংখ্যা পার্সার — Number(null) === 0 ফাঁদ সম্পূর্ণ প্রতিরোধ করে
+function safeNum(val, fallback = null) {
+    if (val === null || val === undefined || val === '') return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : fallback;
+}
 
 // বাংলা সংখ্যা কনভার্টার
 function toBanglaNumber(num) {

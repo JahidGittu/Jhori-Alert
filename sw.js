@@ -1,9 +1,9 @@
 // ============================================
-// ঝড়ি এলার্ট — Service Worker v2.5.2
-// অফলাইন ক্যাশ + ১৫-মিনিট প্রিসিশন ব্যাকগ্রাউন্ড এলার্ট
+// ঝড়ি এলার্ট — Service Worker v2.6.0
+// অফলাইন ক্যাশ + ১৫-মিনিট প্রিসিশন সর্ব-ঋতু ব্যাকগ্রাউন্ড এলার্ট
 // ============================================
 
-const CACHE_NAME = 'jhori-alert-v27';
+const CACHE_NAME = 'jhori-alert-v28';
 const DATA_CACHE_NAME = 'jhori-data-store';
 const LOCATION_CACHE_KEY = 'jhori-location-data';
 const ALERT_CACHE_KEY = 'jhori-alert-state';
@@ -13,9 +13,9 @@ const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
 const ASSETS = [
     './',
     './index.html',
-    './style.css?v=2.5.2',
-    './data.js?v=2.5.2',
-    './app.js?v=2.5.2',
+    './style.css?v=2.6.0',
+    './data.js?v=2.6.0',
+    './app.js?v=2.6.0',
     './manifest.json',
     './icon.jpg',
     'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'
@@ -148,7 +148,13 @@ self.addEventListener('notificationclick', (event) => {
     );
 });
 
-// ============ Dhaka Time Helpers (Timezone Independent) ============
+// ============ Safe Numeric & Dhaka Time Helpers (Timezone Independent) ============
+function safeNumSW(val, fallback = null) {
+    if (val === null || val === undefined || val === '') return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : fallback;
+}
+
 function parseDhakaISOSW(isoStr) {
     if (!isoStr || typeof isoStr !== 'string') return NaN;
     const hasOffset = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(isoStr);
@@ -175,9 +181,9 @@ async function checkWeatherAndAlert() {
             alert15: true, alert30: true, alert60: true
         };
 
-        // forecast_days=2 যাতে রাত ১০:৩০–১২:০০ সময়েও মধ্যরাতের পরের বৃষ্টি মিস না হয়
+        // forecast_days=2 + wind_gusts_10m যাতে মধ্যরাত ও ঘূর্ণিঝড়/কালবৈশাখী কোনোটিই মিস না হয়
         const url = `https://api.open-meteo.com/v1/forecast?latitude=${location.lat}&longitude=${location.lon}` +
-            `&hourly=precipitation_probability,precipitation,weather_code` +
+            `&hourly=precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m` +
             `&minutely_15=precipitation,weather_code` +
             `&timezone=Asia/Dhaka&forecast_days=2`;
 
@@ -193,16 +199,20 @@ async function checkWeatherAndAlert() {
 }
 
 // ============ Unified Alert Analysis (Matches app.js & Android Java 1:1) ============
-async function analyzeAndNotify(weatherData, location, settings) {
+async function analyzeAndNotify(weatherData, location, settings, nowMs = Date.now()) {
     if (!weatherData || !weatherData.hourly || !Array.isArray(weatherData.hourly.time)) return;
 
-    const nowMs = Date.now();
-    const todayKey = getDhakaPartsSW(nowMs).dateKey;
     const hourly = weatherData.hourly;
 
-    const hourProbMap = new Map();
+    const hourMetaMap = new Map();
     for (let i = 0; i < hourly.time.length; i++) {
-        hourProbMap.set(String(hourly.time[i]).slice(0, 13), Math.round(Number(hourly.precipitation_probability?.[i]) || 0));
+        hourMetaMap.set(String(hourly.time[i]).slice(0, 13), {
+            prob: Math.round(safeNumSW(hourly.precipitation_probability?.[i], 0)),
+            precip: Math.max(0, safeNumSW(hourly.precipitation?.[i], 0)),
+            code: safeNumSW(hourly.weather_code?.[i], 0),
+            windSpeed: safeNumSW(hourly.wind_speed_10m?.[i], 0),
+            windGust: safeNumSW(hourly.wind_gusts_10m?.[i], 0)
+        });
     }
 
     const steps = [];
@@ -215,10 +225,18 @@ async function analyzeAndNotify(weatherData, location, settings) {
             if (diffMin < 5) continue;
             if (diffMin > 75) break;
 
-            const precipMmH = Math.max(0, Number(m15.precipitation[i]) || 0) * 4;
-            const code = Number(m15.weather_code?.[i]) || 0;
-            const prob = hourProbMap.get(String(m15.time[i]).slice(0, 13)) ?? (precipMmH >= 0.4 ? 70 : 0);
-            steps.push({ tMs, diffMin, precipMmH, prob, code });
+            const hourKey = String(m15.time[i]).slice(0, 13);
+            const hMeta = hourMetaMap.get(hourKey) || { prob: 0, precip: 0, code: 0, windSpeed: 0, windGust: 0 };
+
+            const m15RateMmH = Math.max(0, safeNumSW(m15.precipitation[i], 0)) * 4;
+            const m15Code = safeNumSW(m15.weather_code?.[i], 0);
+            // hourly-র বজ্রঝড় বা ভারী বৃষ্টি কখনোই minutely_15-এ হারিয়ে যাবে না
+            const code = Math.max(m15Code, hMeta.code >= 95 ? hMeta.code : 0);
+            const precipMmH = (hMeta.code >= 95 || hMeta.precip >= 1.5)
+                ? Math.max(m15RateMmH, hMeta.precip)
+                : m15RateMmH;
+            const prob = hMeta.prob || (precipMmH >= 0.4 ? 70 : 0);
+            steps.push({ tMs, diffMin, precipMmH, prob, code, windSpeed: hMeta.windSpeed, windGust: hMeta.windGust });
         }
     }
 
@@ -230,25 +248,32 @@ async function analyzeAndNotify(weatherData, location, settings) {
             if (diffMin < 5) continue;
             if (diffMin > 75) break;
 
-            const precipMmH = Math.max(0, Number(hourly.precipitation?.[i]) || 0);
-            const prob = Math.round(Number(hourly.precipitation_probability?.[i]) || 0);
-            const code = Number(hourly.weather_code?.[i]) || 0;
-            steps.push({ tMs, diffMin, precipMmH, prob, code });
+            const precipMmH = Math.max(0, safeNumSW(hourly.precipitation?.[i], 0));
+            const prob = Math.round(safeNumSW(hourly.precipitation_probability?.[i], 0));
+            const code = safeNumSW(hourly.weather_code?.[i], 0);
+            const windSpeed = safeNumSW(hourly.wind_speed_10m?.[i], 0);
+            const windGust = safeNumSW(hourly.wind_gusts_10m?.[i], 0);
+            steps.push({ tMs, diffMin, precipMmH, prob, code, windSpeed, windGust });
         }
     }
 
+    // ১৮ ঘণ্টার টাইমস্ট্যাম্প-ভিত্তিক ডিডুপ (মধ্যরাত ২৩:৩০ -> ০০:৩০ কী কখনোই মুছে যাবে না!)
     const sentAlerts = (await getFromCache('jhori-sent-alerts')) || {};
     Object.keys(sentAlerts).forEach((key) => {
-        if (sentAlerts[key].date !== todayKey) delete sentAlerts[key];
+        const entry = sentAlerts[key];
+        const ts = typeof entry === 'number' ? entry : (entry && typeof entry.time === 'number' ? entry.time : 0);
+        if (!ts || (nowMs - ts) > 18 * 3600000) delete sentAlerts[key];
     });
 
     const locationName = location.area || location.upazila || location.name || 'আপনার এলাকা';
 
     for (const st of steps) {
-        const isAlertWorthy = st.code >= 95 || (st.precipMmH >= 0.8 && st.prob >= 45) || st.precipMmH >= 1.5;
-        if (!isAlertWorthy) continue;
+        const isRainWorthy = st.code >= 95 || (st.precipMmH >= 0.8 && st.prob >= 45) || st.precipMmH >= 1.5;
+        const isWindWorthy = (st.windSpeed >= 45) || (st.windGust >= 62);
+        if (!isRainWorthy && !isWindWorthy) continue;
 
-        const rainType = getRainTypeSW(st.precipMmH, st.code);
+        const rainType = getRainTypeSW(st.precipMmH, st.code, st.windSpeed, st.windGust);
+        const isWindOnly = !isRainWorthy && isWindWorthy;
         const parts = getDhakaPartsSW(st.tMs);
         const timeStr = formatHourBanglaSW(parts.hour);
         const slotKey = `${parts.dateKey}_${parts.hour}`;
@@ -257,11 +282,11 @@ async function analyzeAndNotify(weatherData, location, settings) {
         if (settings.alert60 && st.diffMin >= 45 && st.diffMin <= 75) {
             const key = `60_${slotKey}`;
             if (!sentAlerts[key]) {
-                sentAlerts[key] = { date: todayKey, time: nowMs };
+                sentAlerts[key] = { time: nowMs };
                 await showRainNotification(
-                    '⏰ ১ ঘন্টা আগে সতর্কতা',
-                    `${locationName}তে আর ১ ঘন্টার মধ্যে ${rainType} শুরু হতে পারে (${timeStr})। ছাতা রাখুন!`,
-                    'medium'
+                    isWindOnly ? '🌪️ ১ ঘন্টা আগে ঝড়ো হাওয়ার সতর্কতা' : '⏰ ১ ঘন্টা আগে সতর্কতা',
+                    `${locationName}তে আর ১ ঘন্টার মধ্যে ${rainType} শুরু হতে পারে (${timeStr})। ${isWindOnly ? 'নিরাপদ আশ্রয়ে থাকুন!' : 'ছাতা ও সতর্কতা রাখুন!'}`,
+                    isWindOnly ? 'high' : 'medium'
                 );
             }
             break;
@@ -271,9 +296,9 @@ async function analyzeAndNotify(weatherData, location, settings) {
         if (settings.alert30 && st.diffMin >= 22 && st.diffMin < 45) {
             const key = `30_${slotKey}`;
             if (!sentAlerts[key]) {
-                sentAlerts[key] = { date: todayKey, time: nowMs };
+                sentAlerts[key] = { time: nowMs };
                 await showRainNotification(
-                    '⚠️ ৩০ মিনিটে বৃষ্টি!',
+                    isWindOnly ? '🌪️ ৩০ মিনিটে ঝড়ো হাওয়া!' : '⚠️ ৩০ মিনিটে বৃষ্টি!',
                     `${locationName}তে আর ৩০ মিনিটে ${rainType} শুরু হতে পারে। নিরাপদ আশ্রয় নিন!`,
                     'high'
                 );
@@ -285,10 +310,10 @@ async function analyzeAndNotify(weatherData, location, settings) {
         if (settings.alert15 && st.diffMin >= 5 && st.diffMin < 22) {
             const key = `15_${slotKey}`;
             if (!sentAlerts[key]) {
-                sentAlerts[key] = { date: todayKey, time: nowMs };
+                sentAlerts[key] = { time: nowMs };
                 await showRainNotification(
-                    '🚨 মাত্র ১৫ মিনিটে বৃষ্টি!',
-                    `${locationName}তে মাত্র ১৫ মিনিটে ${rainType} শুরু হতে পারে! এখনই ছাতা নিন!`,
+                    isWindOnly ? '🚨 ১৫ মিনিটে তীব্র ঝড়ো হাওয়া!' : '🚨 মাত্র ১৫ মিনিটে বৃষ্টি!',
+                    `${locationName}তে মাত্র ১৫ মিনিটে ${rainType} শুরু হতে পারে! এখনই নিরাপদ স্থানে থাকুন!`,
                     'urgent'
                 );
             }
@@ -334,11 +359,14 @@ async function showRainNotification(title, body, priority) {
 }
 
 // ============ Unified Classification & Formatting ============
-function getRainTypeSW(precipMmH, code) {
+function getRainTypeSW(precipMmH, code, windSpeed = 0, windGust = 0) {
     if (code === 96 || code === 99) return 'বজ্রসহ শিলাবৃষ্টি';
     if (code >= 95) return 'বজ্রসহ ঝড়বৃষ্টি';
+    if (windSpeed >= 60 || windGust >= 80) return 'তীব্র ঝড়ো হাওয়া';
     if (precipMmH >= 10.0) return 'অতি ভারী বৃষ্টি';
     if (code === 65 || code === 67 || code === 82 || precipMmH >= 5.0) return 'ভারী বৃষ্টি';
+    if (windSpeed >= 45 || windGust >= 62) return 'ঝড়ো হাওয়া';
+    if (code === 66 || (code >= 71 && code <= 77) || code === 85 || code === 86) return 'হালকা শিলা বা তুষারবৃষ্টি';
     if (code === 63 || code === 81 || precipMmH >= 1.5) return 'মাঝারি বৃষ্টি';
     if (code === 61 || code === 80 || precipMmH >= 0.4) return 'হালকা বৃষ্টি';
     return 'গুঁড়ি গুঁড়ি বৃষ্টি';

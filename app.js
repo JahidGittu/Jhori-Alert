@@ -4,7 +4,7 @@
 // ============================================
 
 // CI বিল্ডের সময় ইনজেক্ট করা মেটাডেটা
-const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.5.2';
+const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.6.0';
 const APP_BUILD_ID = '__BUILD_ID__';
 const APP_COMMIT_SHA = '__COMMIT_SHA__';
 
@@ -33,6 +33,13 @@ let appState = {
 };
 
 // ============ Fallback Helpers (যদি data.js লোড না হয়) ============
+function safeNumber(val, fallback = null) {
+    if (typeof safeNum === 'function') return safeNum(val, fallback);
+    if (val === null || val === undefined || val === '') return fallback;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : fallback;
+}
+
 function safeEscapeHtml(str) {
     if (typeof escapeHtml === 'function') return escapeHtml(str);
     return String(str ?? '')
@@ -147,11 +154,43 @@ function isNightAtHour(hourly, idx, dhakaHour) {
     return dhakaHour < 6 || dhakaHour >= 18;
 }
 
+// জ্যোতির্বৈজ্ঞানিক সূর্যোদয়/সূর্যাস্ত ভিত্তিক ভোর-সকাল, উচ্চ-রোদ ও বিকেল নির্ণয় (৩৬৫ দিন ও ৬৪ জেলার জন্য নিখুঁত)
+function getSolarContext(data, tMs, isNight, fallbackHour) {
+    if (isNight) {
+        return { isEarlyMorning: false, isLateAfternoon: false, isHighSun: false };
+    }
+    const parts = safeGetDhakaParts(tMs);
+    const daily = data && data.daily;
+    if (daily && Array.isArray(daily.sunrise) && Array.isArray(daily.sunset)) {
+        let dayIdx = Array.isArray(daily.time) ? daily.time.indexOf(parts.dateKey) : -1;
+        if (dayIdx < 0) {
+            dayIdx = daily.sunrise.findIndex(s => typeof s === 'string' && s.startsWith(parts.dateKey));
+        }
+        if (dayIdx >= 0) {
+            const srMs = safeParseDhakaISO(daily.sunrise[dayIdx]);
+            const ssMs = safeParseDhakaISO(daily.sunset[dayIdx]);
+            if (!isNaN(srMs) && !isNaN(ssMs)) {
+                const minsSinceSunrise = (tMs - srMs) / 60000;
+                const minsUntilSunset = (ssMs - tMs) / 60000;
+                const isEarlyMorning = minsSinceSunrise >= -15 && minsSinceSunrise < 75;
+                const isLateAfternoon = minsUntilSunset >= -15 && minsUntilSunset < 65;
+                return {
+                    isEarlyMorning,
+                    isLateAfternoon,
+                    isHighSun: !isEarlyMorning && !isLateAfternoon
+                };
+            }
+        }
+    }
+    const h = fallbackHour !== null && fallbackHour !== undefined ? fallbackHour : parts.hour;
+    const isEarlyMorning = h < 8;
+    const isLateAfternoon = h >= 16;
+    return { isEarlyMorning, isLateAfternoon, isHighSun: !isEarlyMorning && !isLateAfternoon };
+}
+
 /**
- * কেন্দ্রীয় আবহাওয়া শ্রেণিবিন্যাস (WMO কোড + মি.মি./ঘণ্টা বৃষ্টিপাতের হার + সম্ভাবনা + মেঘলা অবস্থা)
- * লক্ষ্য:
- * - শুধু probability বেশি (কিন্তু বৃষ্টি ০.০ মি.মি. ও কোড < ৫১) হলে মিথ্যা বৃষ্টির আইকন নয়।
- * - আবার ০% সম্ভাবনা ও ড্রাই কোডে ০.১ মি.মি. শিশির/মডেল ট্রেসকে "গুঁড়ি গুঁড়ি বৃষ্টি" বলা নয়।
+ * সার্বজনীন কেন্দ্রীয় আবহাওয়া শ্রেণিবিন্যাস (WMO 0-99 + মি.মি./ঘণ্টা + দমকা বাতাস + METAR কুয়াশা + সূর্যোদয়/সূর্যাস্ত)
+ * বাংলাদেশের ৬ ঋতু ও ৫ বিপদের (বজ্রঝড়, ঘূর্ণিঝড়/কালবৈশাখী, ভারী বৃষ্টি, তাপপ্রবাহ, শৈত্যপ্রবাহ/ঘন কুয়াশা) একক ইঞ্জিন।
  */
 function classifyWeather({
     code = 0,
@@ -163,18 +202,28 @@ function classifyWeather({
     dewPoint = null,
     humidity = null,
     visibility = null,
-    hour = null
+    windSpeed = null,
+    windGust = null,
+    hour = null,
+    solar = null
 }) {
-    const cCode = Number(code) || 0;
-    const rate = Math.max(0, Number(precipMmH) || 0);
-    const cProb = prob === undefined || prob === null ? null : Math.round(Number(prob) || 0);
-    const cCloud = Math.min(100, Math.max(0, Number(cloud) || 0));
-    const cTemp = (temp !== null && temp !== undefined && !isNaN(Number(temp))) ? Number(temp) : null;
-    const cDew = (dewPoint !== null && dewPoint !== undefined && !isNaN(Number(dewPoint))) ? Number(dewPoint) : null;
-    const cHum = (humidity !== null && humidity !== undefined && !isNaN(Number(humidity))) ? Number(humidity) : null;
-    const cVis = (visibility !== null && visibility !== undefined && !isNaN(Number(visibility))) ? Number(visibility) : null;
-    const cHour = (hour !== null && hour !== undefined && !isNaN(Number(hour))) ? Number(hour) : null;
+    const cCode = safeNumber(code, 0);
+    const rate = Math.max(0, safeNumber(precipMmH, 0));
+    const cProbRaw = safeNumber(prob, null);
+    const cProb = cProbRaw === null ? null : Math.round(cProbRaw);
+    const cCloud = Math.min(100, Math.max(0, safeNumber(cloud, 50)));
+    const cTemp = safeNumber(temp, null);
+    const cDew = safeNumber(dewPoint, null);
+    const cHum = safeNumber(humidity, null);
+    const cVis = safeNumber(visibility, null);
+    const cWind = safeNumber(windSpeed, 0);
+    const cGust = safeNumber(windGust, 0);
+    const cHour = safeNumber(hour, null);
     const dewSpread = (cTemp !== null && cDew !== null) ? (cTemp - cDew) : null;
+
+    const isEarlyMorning = solar ? solar.isEarlyMorning : (!isNight && cHour !== null && cHour < 8);
+    const isLateAfternoon = solar ? solar.isLateAfternoon : (!isNight && cHour !== null && cHour >= 16);
+    const isHighSun = solar ? solar.isHighSun : (!isNight && !isEarlyMorning && !isLateAfternoon);
 
     // ১. বজ্রঝড় ও শিলাবৃষ্টি (WMO 96, 99)
     if (cCode === 96 || cCode === 99) {
@@ -182,6 +231,7 @@ function classifyWeather({
             tier: 'thunderstorm_hail',
             severity: 5,
             isRaining: true,
+            fogLevel: 0,
             desc: 'বজ্রঝড় ও শিলাবৃষ্টি',
             shortDesc: 'বজ্র ও শিলাবৃষ্টি',
             alertLabel: 'বজ্রসহ শিলাবৃষ্টি',
@@ -191,17 +241,34 @@ function classifyWeather({
         };
     }
 
-    // ২. বজ্রসহ ঝড়বৃষ্টি (WMO 95) — বৃষ্টিপাত যতটুকুই হোক, বজ্রঝড় কখনো লুকানো হয় না
+    // ২. বজ্রসহ ঝড়বৃষ্টি (WMO 95)
     if (cCode >= 95) {
         return {
             tier: 'thunderstorm',
             severity: 5,
             isRaining: true,
+            fogLevel: 0,
             desc: 'বজ্রসহ ঝড়বৃষ্টি',
             shortDesc: 'বজ্রসহ বৃষ্টি',
             alertLabel: 'বজ্রসহ ঝড়বৃষ্টি',
             icon: '<i class="fa-solid fa-cloud-bolt" style="color: #f59e0b;"></i>',
             emoji: '⛈️',
+            color: '#ef4444'
+        };
+    }
+
+    // ২.৫ ঘূর্ণিঝড় / তীব্র কালবৈশাখী ঝড়ো হাওয়া (বৃষ্টি কম থাকলেও জীবনরক্ষাকারী সতর্কতা!)
+    if (cWind >= 60 || cGust >= 80) {
+        return {
+            tier: 'severe_gale',
+            severity: 5,
+            isRaining: rate >= 0.4,
+            fogLevel: 0,
+            desc: rate >= 1.5 ? 'ঘূর্ণিঝড় ও ভারী বৃষ্টি' : 'তীব্র ঝড়ো হাওয়া / ঘূর্ণিঝড়',
+            shortDesc: 'তীব্র ঝড়ো হাওয়া',
+            alertLabel: 'তীব্র ঝড়ো হাওয়া',
+            icon: '<i class="fa-solid fa-wind" style="color: #ef4444;"></i>',
+            emoji: '🌪️',
             color: '#ef4444'
         };
     }
@@ -212,6 +279,7 @@ function classifyWeather({
             tier: 'very_heavy_rain',
             severity: 4,
             isRaining: true,
+            fogLevel: 0,
             desc: 'অতি ভারী বৃষ্টিপাত',
             shortDesc: 'অতি ভারী বৃষ্টি',
             alertLabel: 'অতি ভারী বৃষ্টি',
@@ -221,12 +289,13 @@ function classifyWeather({
         };
     }
 
-    // ৪. ভারী বৃষ্টিপাত (WMO 65, 67, 82 বা >= ৫.০ মি.মি./ঘণ্টা)
+    // ৪. ভারী বৃষ্টিপাত বা প্রবল দমকা বাতাস (WMO 65, 67, 82 বা >= ৫.০ মি.মি./ঘণ্টা বা ঝড়ো হাওয়া ৪৫+/৬২+)
     if (cCode === 65 || cCode === 67 || cCode === 82 || rate >= 5.0) {
         return {
             tier: 'heavy_rain',
             severity: 4,
             isRaining: true,
+            fogLevel: 0,
             desc: 'ভারী বৃষ্টিপাত',
             shortDesc: 'ভারী বৃষ্টি',
             alertLabel: 'ভারী বৃষ্টি',
@@ -236,13 +305,46 @@ function classifyWeather({
         };
     }
 
+    if (cWind >= 45 || cGust >= 62) {
+        return {
+            tier: 'gale',
+            severity: 4,
+            isRaining: rate >= 0.4,
+            fogLevel: 0,
+            desc: rate >= 0.4 ? 'ঝড়ো হাওয়া ও বৃষ্টি' : 'দমকা ও ঝড়ো হাওয়া',
+            shortDesc: 'ঝড়ো হাওয়া',
+            alertLabel: 'দমকা ঝড়ো হাওয়া',
+            icon: '<i class="fa-solid fa-wind" style="color: #f97316;"></i>',
+            emoji: '💨',
+            color: '#f97316'
+        };
+    }
+
+    // ৪.৫ বিরল হিম-বৃষ্টি / তুষারপাত (WMO 66, 71-77, 85-86 — সব WMO 0-99 কোড সম্পূর্ণ কভার)
+    if (cCode === 66 || (cCode >= 71 && cCode <= 77) || cCode === 85 || cCode === 86) {
+        const isHeavySnow = cCode === 75 || cCode === 86;
+        return {
+            tier: 'sleet_snow',
+            severity: isHeavySnow ? 4 : 3,
+            isRaining: true,
+            fogLevel: 0,
+            desc: cCode === 66 ? 'হিম-বৃষ্টি ও শিলা' : (isHeavySnow ? 'ভারী তুষারপাত' : 'হালকা তুষার / হিম-ঝাপটা'),
+            shortDesc: cCode === 66 ? 'হিম-বৃষ্টি' : 'তুষারপাত',
+            alertLabel: cCode === 66 ? 'হিম-বৃষ্টি' : 'তুষারপাত',
+            icon: '<i class="fa-solid fa-snowflake" style="color: #38bdf8;"></i>',
+            emoji: '🌨️',
+            color: '#38bdf8'
+        };
+    }
+
     // ৫. মাঝারি বৃষ্টিপাত (WMO 63, 81 বা >= ১.৫ মি.মি./ঘণ্টা)
     if (cCode === 63 || cCode === 81 || rate >= 1.5) {
         return {
             tier: 'moderate_rain',
             severity: 3,
             isRaining: true,
-            desc: (cCloud < 55 && !isNight) ? 'রোদ ও মাঝারি বৃষ্টি' : 'মাঝারি বৃষ্টিপাত',
+            fogLevel: 0,
+            desc: (cCloud < 55 && isHighSun) ? 'রোদ ও মাঝারি বৃষ্টি' : 'মাঝারি বৃষ্টিপাত',
             shortDesc: 'মাঝারি বৃষ্টি',
             alertLabel: 'মাঝারি বৃষ্টি',
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #60a5fa;"></i>',
@@ -257,7 +359,8 @@ function classifyWeather({
             tier: 'light_rain',
             severity: 2,
             isRaining: true,
-            desc: (cCloud < 55 && !isNight) ? 'রোদ ও হালকা বৃষ্টি' : 'হালকা বৃষ্টি',
+            fogLevel: 0,
+            desc: (cCloud < 55 && isHighSun) ? 'রোদ ও হালকা বৃষ্টি' : 'হালকা বৃষ্টি',
             shortDesc: 'হালকা বৃষ্টি',
             alertLabel: 'হালকা বৃষ্টি',
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>',
@@ -272,7 +375,8 @@ function classifyWeather({
             tier: 'drizzle',
             severity: 1,
             isRaining: true,
-            desc: (cCloud < 55 && !isNight) ? 'রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি' : 'গুঁড়ি গুঁড়ি বৃষ্টি',
+            fogLevel: 0,
+            desc: (cCloud < 55 && isHighSun) ? 'রোদ ও গুঁড়ি গুঁড়ি বৃষ্টি' : 'গুঁড়ি গুঁড়ি বৃষ্টি',
             shortDesc: 'গুঁড়ি বৃষ্টি',
             alertLabel: 'গুঁড়ি গুঁড়ি বৃষ্টি',
             icon: '<i class="fa-solid fa-cloud-rain" style="color: #38bdf8;"></i>',
@@ -281,12 +385,13 @@ function classifyWeather({
         };
     }
 
-    // ৮. কুয়াশা ও শীতকালীন ভোরের শিশির-কুয়াশা (WMO 45/48 + METAR visibility ও dew-point spread পদার্থবিদ্যা)
+    // ৮. ঘন কুয়াশা ও শীতকালীন ভোরের কুয়াশা-ধোঁয়াশা (METAR visibility + dew-point পদার্থবিদ্যা)
     if (cCode === 48 || (cVis !== null && cVis < 1000)) {
         return {
             tier: 'fog',
             severity: 0,
             isRaining: false,
+            fogLevel: 2,
             desc: 'ঘন কুয়াশা',
             shortDesc: 'ঘন কুয়াশা',
             alertLabel: 'ঘন কুয়াশা',
@@ -301,6 +406,7 @@ function classifyWeather({
             tier: 'fog',
             severity: 0,
             isRaining: false,
+            fogLevel: 2,
             desc: (!isNight && cHour !== null && cHour < 9) ? 'কুয়াশাচ্ছন্ন সকাল' : (isNight ? 'কুয়াশাচ্ছন্ন রাত' : 'কুয়াশাচ্ছন্ন'),
             shortDesc: 'কুয়াশা',
             alertLabel: 'কুয়াশা',
@@ -310,8 +416,10 @@ function classifyWeather({
         };
     }
 
-    // বাংলাদেশের ভোর/সকালে উচ্চ আর্দ্রতা (>=৯০%), কম দৃশ্যমানতা (<৬ কি.মি.) ও শিশিরাঙ্ক পার্থক্য <= ১.৮°C হলে হালকা কুয়াশা/ধোঁয়াশা
-    if (cVis !== null && cVis < 6000 && cHum !== null && cHum >= 90 && (dewSpread === null || dewSpread <= 1.8)) {
+    // বাংলাদেশের ভোর/সকাল/রাতে কুয়াশা-ধোঁয়াশা (উচ্চ আর্দ্রতা + কম দৃশ্যমানতা; গ্রীষ্মের দুপুরে ট্রিগার হবে না)
+    const isRadiationMist = cVis !== null && cVis < 6000 && cHum !== null && cHum >= 90 && (dewSpread === null || dewSpread <= 1.8);
+    const isWinterDawnHaze = cVis !== null && cVis < 6000 && cHum !== null && cHum >= 82 && cTemp !== null && cTemp <= 22 && cHour !== null && (cHour < 9 || cHour >= 22);
+    if (isRadiationMist || isWinterDawnHaze) {
         const mistDesc = isNight
             ? ((cHour !== null && cHour >= 4 && cHour < 7) ? 'হালকা কুয়াশাচ্ছন্ন ভোর' : 'হালকা কুয়াশাচ্ছন্ন রাত')
             : ((cHour !== null && cHour < 9) ? 'হালকা কুয়াশাচ্ছন্ন সকাল' : 'হালকা কুয়াশাচ্ছন্ন');
@@ -319,6 +427,7 @@ function classifyWeather({
             tier: 'mist',
             severity: 0,
             isRaining: false,
+            fogLevel: 1,
             desc: mistDesc,
             shortDesc: 'হালকা কুয়াশা',
             alertLabel: 'হালকা কুয়াশা',
@@ -334,6 +443,7 @@ function classifyWeather({
             tier: 'overcast',
             severity: 0,
             isRaining: false,
+            fogLevel: 0,
             desc: isNight ? 'মেঘাচ্ছন্ন রাত' : 'মেঘাচ্ছন্ন আকাশ',
             shortDesc: 'মেঘাচ্ছন্ন',
             alertLabel: 'মেঘাচ্ছন্ন',
@@ -351,6 +461,7 @@ function classifyWeather({
             tier: 'partly_cloudy',
             severity: 0,
             isRaining: false,
+            fogLevel: 0,
             desc: isNight ? 'আংশিক মেঘলা রাত' : 'আংশিক মেঘলা',
             shortDesc: 'আংশিক মেঘলা',
             alertLabel: 'আংশিক মেঘলা',
@@ -366,11 +477,12 @@ function classifyWeather({
     if (cCode === 1 || cCloud >= 15) {
         const mostlyClearDesc = isNight
             ? 'প্রায় পরিষ্কার রাত'
-            : ((cHour !== null && (cHour < 8 || cHour >= 16)) ? 'প্রায় পরিষ্কার আকাশ' : 'রোদ ও হালকা মেঘ');
+            : (isHighSun ? 'রোদ ও হালকা মেঘ' : 'প্রায় পরিষ্কার আকাশ');
         return {
             tier: 'mostly_clear',
             severity: 0,
             isRaining: false,
+            fogLevel: 0,
             desc: mostlyClearDesc,
             shortDesc: isNight ? 'পরিষ্কার রাত' : 'হালকা মেঘ',
             alertLabel: 'হালকা মেঘ',
@@ -382,13 +494,13 @@ function classifyWeather({
         };
     }
 
-    // ১২. পরিষ্কার আকাশ — সময় অনুযায়ী স্বাভাবিক বাংলা বিবরণ (সকাল ৬:৩০ বা বিকেল ৫টায় "রৌদ্রোজ্জ্বল" নয়!)
+    // ১২. পরিষ্কার আকাশ — সূর্যোদয়/সূর্যাস্ত-সাপেক্ষ প্রাকৃতিক বাংলা বিবরণ
     let clearDesc = 'পরিষ্কার ও রৌদ্রোজ্জ্বল';
     if (isNight) {
         clearDesc = 'পরিষ্কার রাত';
-    } else if (cHour !== null && cHour < 8) {
+    } else if (isEarlyMorning) {
         clearDesc = 'পরিষ্কার সকাল';
-    } else if (cHour !== null && cHour >= 16) {
+    } else if (isLateAfternoon) {
         clearDesc = 'পরিষ্কার বিকেল';
     }
 
@@ -396,6 +508,7 @@ function classifyWeather({
         tier: 'clear',
         severity: 0,
         isRaining: false,
+        fogLevel: 0,
         desc: clearDesc,
         shortDesc: isNight ? 'পরিষ্কার রাত' : 'পরিষ্কার',
         alertLabel: 'পরিষ্কার',
@@ -407,7 +520,7 @@ function classifyWeather({
     };
 }
 
-// বর্তমান সময়ের সঠিক স্ন্যাপশট (১৫-মিনিট current + ৬০-মিনিট hourly ইউনিট সামঞ্জস্যসহ)
+// বর্তমান সময়ের সঠিক স্ন্যাপশট (safeNum + wind_gusts_10m + জ্যোতির্বৈজ্ঞানিক সূর্য-সাপেক্ষ সময়কাল)
 function getCurrentWeatherSnapshot(data, nowMs = Date.now()) {
     const current = data.current || {};
     const hourly = data.hourly || {};
@@ -418,45 +531,33 @@ function getCurrentWeatherSnapshot(data, nowMs = Date.now()) {
         ? current.is_day === 0
         : isNightAtHour(hourly, startIdx, nowParts.hour);
 
-    // Open-Meteo current.precipitation হলো ১৫ মিনিটের (interval=900s) মোট বৃষ্টি — তাই ঘণ্টাপ্রতি হারে রূপান্তর করা হলো
-    const intervalSec = Number(current.interval) > 0 ? Number(current.interval) : 900;
-    const rawCurrentPrecip = Math.max(0, Number(current.precipitation) || 0);
+    const intervalSec = safeNumber(current.interval, 900) || 900;
+    const rawCurrentPrecip = Math.max(0, safeNumber(current.precipitation, 0));
     const currentRateMmH = rawCurrentPrecip * (3600 / intervalSec);
 
-    const hPrecip = (hourly.precipitation && hourly.precipitation[startIdx] !== undefined)
-        ? Math.max(0, Number(hourly.precipitation[startIdx]) || 0)
-        : 0;
-    const hProb = (hourly.precipitation_probability && hourly.precipitation_probability[startIdx] !== undefined)
-        ? Math.round(Number(hourly.precipitation_probability[startIdx]) || 0)
-        : 0;
-    const hCode = (hourly.weather_code && hourly.weather_code[startIdx] !== undefined)
-        ? Number(hourly.weather_code[startIdx]) || 0
-        : 0;
+    const hPrecip = Math.max(0, safeNumber(hourly.precipitation?.[startIdx], 0));
+    const hProb = Math.round(safeNumber(hourly.precipitation_probability?.[startIdx], 0));
+    const hCode = safeNumber(hourly.weather_code?.[startIdx], 0);
 
-    let effectiveCode = Number(current.weather_code) || 0;
+    let effectiveCode = safeNumber(current.weather_code, 0);
     let effectiveRateMmH = currentRateMmH;
 
-    // যদি current ১৫-মিনিটের মাঝে ক্ষণিক বিরতি থাকে, কিন্তু চলতি ঘণ্টায় সক্রিয় বৃষ্টিপাত ও কোড নিশ্চিত থাকে
     if (effectiveRateMmH < 0.1 && hCode >= 51 && hPrecip >= 0.2 && hProb >= 65) {
         effectiveRateMmH = hPrecip;
         if (effectiveCode < hCode) effectiveCode = hCode;
     } else if (effectiveRateMmH >= 0.1 && hPrecip > 0) {
-        // দুটোই বৃষ্টি দেখালে বাস্তবসম্মত ঘণ্টাপ্রতি রেট রাখা (অতিস্ফীতি এড়াতে গড় বা বর্তমান হার)
         effectiveRateMmH = Math.max(currentRateMmH, hPrecip);
     }
 
-    const cloud = current.cloud_cover !== undefined
-        ? Number(current.cloud_cover)
-        : (hourly.cloud_cover && hourly.cloud_cover[startIdx] !== undefined ? Number(hourly.cloud_cover[startIdx]) : 50);
-
-    const tempVal = current.temperature_2m !== undefined ? Number(current.temperature_2m) : Number(hourly.temperature_2m?.[startIdx] ?? 0);
-    const humidityVal = current.relative_humidity_2m !== undefined ? Number(current.relative_humidity_2m) : Number(hourly.relative_humidity_2m?.[startIdx] ?? 0);
-    const dewPointVal = current.dew_point_2m !== undefined
-        ? Number(current.dew_point_2m)
-        : (hourly.dew_point_2m && hourly.dew_point_2m[startIdx] !== undefined ? Number(hourly.dew_point_2m[startIdx]) : null);
-    const visibilityVal = (hourly.visibility && hourly.visibility[startIdx] !== undefined)
-        ? Number(hourly.visibility[startIdx])
-        : null;
+    const cloud = safeNumber(current.cloud_cover, safeNumber(hourly.cloud_cover?.[startIdx], 50));
+    const tempVal = safeNumber(current.temperature_2m, safeNumber(hourly.temperature_2m?.[startIdx], null));
+    const feelsVal = safeNumber(current.apparent_temperature, safeNumber(hourly.apparent_temperature?.[startIdx], tempVal));
+    const humidityVal = safeNumber(current.relative_humidity_2m, safeNumber(hourly.relative_humidity_2m?.[startIdx], null));
+    const dewPointVal = safeNumber(current.dew_point_2m, safeNumber(hourly.dew_point_2m?.[startIdx], null));
+    const visibilityVal = safeNumber(hourly.visibility?.[startIdx], null);
+    const windSpeedVal = safeNumber(current.wind_speed_10m, safeNumber(hourly.wind_speed_10m?.[startIdx], 0));
+    const windGustVal = safeNumber(current.wind_gusts_10m, safeNumber(hourly.wind_gusts_10m?.[startIdx], 0));
+    const solar = getSolarContext(data, nowMs, isNight, nowParts.hour);
 
     const info = classifyWeather({
         code: effectiveCode,
@@ -468,7 +569,10 @@ function getCurrentWeatherSnapshot(data, nowMs = Date.now()) {
         dewPoint: dewPointVal,
         humidity: humidityVal,
         visibility: visibilityVal,
-        hour: nowParts.hour
+        windSpeed: windSpeedVal,
+        windGust: windGustVal,
+        hour: nowParts.hour,
+        solar
     });
 
     return {
@@ -480,29 +584,50 @@ function getCurrentWeatherSnapshot(data, nowMs = Date.now()) {
         hourlyProb: hProb,
         cloud,
         temp: tempVal,
+        feelsLike: feelsVal,
         humidity: humidityVal,
-        windSpeed: current.wind_speed_10m !== undefined ? Number(current.wind_speed_10m) : Number(hourly.wind_speed_10m?.[startIdx] ?? 0),
+        dewPoint: dewPointVal,
+        visibility: visibilityVal,
+        windSpeed: windSpeedVal,
+        windGust: windGustVal,
+        solar,
         info
     };
 }
 
-// এলার্টের যোগ্য বৃষ্টি কিনা (app.js, sw.js এবং Android WeatherCheckReceiver.java — তিন জায়গায় হুবহু এক রুল!)
+// এলার্টের যোগ্য বৃষ্টি বা ঝড় কিনা (app.js, sw.js ও Android Java — তিন জায়গায় ১:১ সামঞ্জস্য)
 function isAlertWorthyRain(step) {
     if (!step) return false;
-    return step.code >= 95 || (step.precipMmH >= 0.8 && step.prob >= 45) || step.precipMmH >= 1.5;
+    return step.code >= 95 ||
+        (step.precipMmH >= 0.8 && step.prob >= 45) ||
+        step.precipMmH >= 1.5;
 }
 
-// আগামী N মিনিটের স্লট (minutely_15 থাকলে ১৫-মিনিট নির্ভুলতা, নতুবা hourly ফলব্যাক)
+function isAlertWorthyWind(step) {
+    if (!step) return false;
+    return (safeNumber(step.windSpeed, 0) >= 45) || (safeNumber(step.windGust, 0) >= 62);
+}
+
+// আগামী N মিনিটের স্লট (minutely_15 + hourly বজ্রঝড়/বৃষ্টি/বাতাস নিরাপদ মার্জ — কখনোই hourly বজ্রঝড় ড্রপ করে না!)
 function getUpcomingRainSteps(data, nowMs = Date.now(), maxMinutesAhead = 240) {
     const steps = [];
     const hourly = data && data.hourly;
     if (!hourly || !Array.isArray(hourly.time)) return steps;
 
-    // ঘণ্টা অনুযায়ী probability ম্যাপ (yyyy-MM-ddTHH -> prob)
-    const hourProbMap = new Map();
+    // ঘণ্টা অনুযায়ী সম্পূর্ণ মেটাডেটা ম্যাপ (yyyy-MM-ddTHH)
+    const hourMetaMap = new Map();
     for (let i = 0; i < hourly.time.length; i++) {
         const key = String(hourly.time[i]).slice(0, 13);
-        hourProbMap.set(key, Math.round(Number(hourly.precipitation_probability?.[i]) || 0));
+        hourMetaMap.set(key, {
+            prob: Math.round(safeNumber(hourly.precipitation_probability?.[i], 0)),
+            precip: Math.max(0, safeNumber(hourly.precipitation?.[i], 0)),
+            code: safeNumber(hourly.weather_code?.[i], 0),
+            windSpeed: safeNumber(hourly.wind_speed_10m?.[i], 0),
+            windGust: safeNumber(hourly.wind_gusts_10m?.[i], 0),
+            temp: safeNumber(hourly.temperature_2m?.[i], null),
+            feelsLike: safeNumber(hourly.apparent_temperature?.[i], null),
+            visibility: safeNumber(hourly.visibility?.[i], null)
+        });
     }
 
     const m15 = data.minutely_15;
@@ -514,13 +639,29 @@ function getUpcomingRainSteps(data, nowMs = Date.now(), maxMinutesAhead = 240) {
             if (diffMin < 0) continue;
             if (diffMin > maxMinutesAhead) break;
 
-            const raw15 = Math.max(0, Number(m15.precipitation[i]) || 0);
-            const precipMmH = raw15 * 4; // ১৫ মিনিট → ঘণ্টাপ্রতি সমতুল্য হার (মি.মি./ঘণ্টা)
-            const code = Number(m15.weather_code?.[i]) || 0;
             const hourKey = String(m15.time[i]).slice(0, 13);
-            const prob = hourProbMap.has(hourKey) ? hourProbMap.get(hourKey) : (precipMmH >= 0.4 ? 70 : 0);
+            const hMeta = hourMetaMap.get(hourKey) || { prob: 0, precip: 0, code: 0, windSpeed: 0, windGust: 0 };
+
+            const raw15 = Math.max(0, safeNumber(m15.precipitation[i], 0));
+            const m15RateMmH = raw15 * 4;
+            const m15Code = safeNumber(m15.weather_code?.[i], 0);
+
+            // hourly-র বজ্রঝড় বা ভারী বৃষ্টি কখনোই minutely_15 ইন্টারপোলেশনে হারিয়ে যাবে না
+            const code = Math.max(m15Code, hMeta.code >= 95 ? hMeta.code : 0);
+            const precipMmH = (hMeta.code >= 95 || hMeta.precip >= 1.5)
+                ? Math.max(m15RateMmH, hMeta.precip)
+                : m15RateMmH;
+            const prob = hMeta.prob || (precipMmH >= 0.4 ? 70 : 0);
             const parts = safeGetDhakaParts(tMs);
-            const info = classifyWeather({ code, precipMmH, cloud: 80, isNight: parts.hour < 6 || parts.hour >= 18 });
+            const info = classifyWeather({
+                code,
+                precipMmH,
+                prob,
+                cloud: 80,
+                windSpeed: hMeta.windSpeed,
+                windGust: hMeta.windGust,
+                isNight: parts.hour < 6 || parts.hour >= 18
+            });
 
             steps.push({
                 index: i,
@@ -532,6 +673,8 @@ function getUpcomingRainSteps(data, nowMs = Date.now(), maxMinutesAhead = 240) {
                 precipMmH,
                 prob,
                 code,
+                windSpeed: hMeta.windSpeed,
+                windGust: hMeta.windGust,
                 info,
                 source: 'minutely_15'
             });
@@ -547,11 +690,21 @@ function getUpcomingRainSteps(data, nowMs = Date.now(), maxMinutesAhead = 240) {
         if (diffMin < 0) continue;
         if (diffMin > maxMinutesAhead) break;
 
-        const precipMmH = Math.max(0, Number(hourly.precipitation?.[i]) || 0);
-        const prob = Math.round(Number(hourly.precipitation_probability?.[i]) || 0);
-        const code = Number(hourly.weather_code?.[i]) || 0;
+        const precipMmH = Math.max(0, safeNumber(hourly.precipitation?.[i], 0));
+        const prob = Math.round(safeNumber(hourly.precipitation_probability?.[i], 0));
+        const code = safeNumber(hourly.weather_code?.[i], 0);
+        const windSpeed = safeNumber(hourly.wind_speed_10m?.[i], 0);
+        const windGust = safeNumber(hourly.wind_gusts_10m?.[i], 0);
         const parts = safeGetDhakaParts(tMs);
-        const info = classifyWeather({ code, precipMmH, cloud: Number(hourly.cloud_cover?.[i] ?? 80), isNight: isNightAtHour(hourly, i, parts.hour) });
+        const info = classifyWeather({
+            code,
+            precipMmH,
+            prob,
+            cloud: safeNumber(hourly.cloud_cover?.[i], 80),
+            windSpeed,
+            windGust,
+            isNight: isNightAtHour(hourly, i, parts.hour)
+        });
 
         steps.push({
             index: i,
@@ -563,6 +716,8 @@ function getUpcomingRainSteps(data, nowMs = Date.now(), maxMinutesAhead = 240) {
             precipMmH,
             prob,
             code,
+            windSpeed,
+            windGust,
             info,
             source: 'hourly'
         });
@@ -570,8 +725,8 @@ function getUpcomingRainSteps(data, nowMs = Date.now(), maxMinutesAhead = 240) {
     return steps;
 }
 
-function getRainType(precipMmH, code) {
-    return classifyWeather({ code, precipMmH, cloud: 90, isNight: false }).alertLabel;
+function getRainType(precipMmH, code, windSpeed = 0, windGust = 0) {
+    return classifyWeather({ code, precipMmH, windSpeed, windGust, cloud: 90, isNight: false }).alertLabel;
 }
 
 // ============ Silent Background Update Checker ============
@@ -959,7 +1114,9 @@ function showLoadingThenSetup() {
 
 function isCacheValidForLocation(cachedObj, loc) {
     if (!cachedObj || !cachedObj.data || !cachedObj.data.current || !cachedObj.data.hourly) return false;
-    const age = Date.now() - (Number(cachedObj.timestamp) || 0);
+    // স্কিমা আপগ্রেডের পর পুরনো ভার্সনের ক্যাশ বাদ দেওয়া (যাতে wind_gusts/visibility মিসিং না থাকে)
+    if (cachedObj.version && cachedObj.version !== APP_VERSION) return false;
+    const age = Date.now() - (safeNumber(cachedObj.timestamp, 0));
     if (age < 0 || age > CACHE_MAX_AGE_MS) return false;
     if (loc && typeof cachedObj.lat === 'number' && typeof cachedObj.lon === 'number') {
         if (Math.abs(cachedObj.lat - loc.lat) > 0.05 || Math.abs(cachedObj.lon - loc.lon) > 0.05) {
@@ -1521,13 +1678,16 @@ function loadAlertSettings() {
     const statusText = document.getElementById('audio-status-text');
     if (statusText) statusText.textContent = appState.audioEnabled ? 'চালু আছে' : 'বন্ধ আছে';
 
-    // আগের পাঠানো টাইমড এলার্ট পুনরুদ্ধার (আজকের দিনের জন্য)
+    // আগের পাঠানো টাইমড এলার্ট পুনরুদ্ধার (টাইমস্ট্যাম্প-ভিত্তিক ১৮ ঘণ্টার ক্লিনআপ — মধ্যরাতের বাউন্ডারি সেফ!)
     try {
         const savedGiven = JSON.parse(localStorage.getItem('jhori_alerts_given') || '{}');
-        const todayKey = safeGetDhakaParts(Date.now()).dateKey;
+        const nowMs = Date.now();
         const cleaned = {};
-        Object.keys(savedGiven).forEach(k => {
-            if (k.includes(todayKey)) cleaned[k] = true;
+        Object.entries(savedGiven).forEach(([k, v]) => {
+            const ts = typeof v === 'number' ? v : 0;
+            if (ts > 0 && (nowMs - ts) <= 18 * 3600000) {
+                cleaned[k] = ts;
+            }
         });
         appState.alertsGiven = cleaned;
     } catch (e) {
@@ -1612,8 +1772,8 @@ async function fetchWeatherData({ throwOnError = false } = {}) {
     const { lat, lon } = appState.location;
 
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-        `&current=temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation,rain,showers,weather_code,wind_speed_10m,cloud_cover,is_day` +
-        `&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,visibility,apparent_temperature,precipitation_probability,precipitation,rain,showers,weather_code,wind_speed_10m,cloud_cover,is_day` +
+        `&current=temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation,rain,showers,weather_code,wind_speed_10m,wind_gusts_10m,cloud_cover,is_day` +
+        `&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,visibility,apparent_temperature,precipitation_probability,precipitation,rain,showers,weather_code,wind_speed_10m,wind_gusts_10m,cloud_cover,is_day` +
         `&minutely_15=precipitation,weather_code` +
         `&daily=sunrise,sunset,precipitation_sum,precipitation_probability_max` +
         `&timezone=Asia/Dhaka&forecast_days=3`;
@@ -1750,13 +1910,30 @@ function updateUI(data, nowMs = Date.now()) {
     if (elDesc) elDesc.textContent = snap.info.desc;
 
     const elTemp = document.getElementById('current-temp');
-    if (elTemp) elTemp.textContent = toBanglaNumber(Math.round(snap.temp)) + '°';
+    if (elTemp) elTemp.textContent = snap.temp !== null ? (toBanglaNumber(Math.round(snap.temp)) + '°') : '-°';
+
+    const elFeels = document.getElementById('weather-feels');
+    if (elFeels) {
+        if (snap.temp !== null && snap.feelsLike !== null && Math.abs(Math.round(snap.feelsLike) - Math.round(snap.temp)) >= 3) {
+            elFeels.textContent = `অনুভূত ${toBanglaNumber(Math.round(snap.feelsLike))}°`;
+            elFeels.style.display = 'block';
+        } else {
+            elFeels.textContent = '';
+            elFeels.style.display = 'none';
+        }
+    }
 
     const elHum = document.getElementById('humidity');
-    if (elHum) elHum.textContent = toBanglaNumber(Math.round(snap.humidity)) + '%';
+    if (elHum) elHum.textContent = snap.humidity !== null ? (toBanglaNumber(Math.round(snap.humidity)) + '%') : '-%';
 
     const elWind = document.getElementById('wind-speed');
-    if (elWind) elWind.textContent = toBanglaNumber(Math.round(snap.windSpeed)) + ' কি.মি.';
+    if (elWind) {
+        const w = Math.round(safeNumber(snap.windSpeed, 0));
+        const g = Math.round(safeNumber(snap.windGust, 0));
+        elWind.textContent = (g >= 35 && g >= w + 12)
+            ? `${toBanglaNumber(w)} কি.মি. (দমকা ${toBanglaNumber(g)})`
+            : `${toBanglaNumber(w)} কি.মি.`;
+    }
 
     const elPrecip = document.getElementById('precipitation');
     if (elPrecip) {
@@ -1769,34 +1946,46 @@ function updateUI(data, nowMs = Date.now()) {
         }
     }
 
-    updateHourlyForecast(data.hourly, nowMs);
+    updateHourlyForecast(data, nowMs, snap);
     updateRainMeter(data, nowMs);
 }
 
-function updateHourlyForecast(hourly, nowMs = Date.now()) {
+function updateHourlyForecast(dataOrHourly, nowMs = Date.now(), currentSnap = null) {
+    const data = dataOrHourly && dataOrHourly.hourly ? dataOrHourly : null;
+    const hourly = data ? data.hourly : dataOrHourly;
     const container = document.getElementById('hourly-forecast');
     if (!container || !hourly || !Array.isArray(hourly.time)) return;
     container.innerHTML = '';
 
     const startIdx = Math.max(0, findCurrentHourIndex(hourly, nowMs));
+    const snap = currentSnap || (data && data.current ? getCurrentWeatherSnapshot(data, nowMs) : null);
 
     for (let i = startIdx; i < Math.min(startIdx + 12, hourly.time.length); i++) {
         const tMs = safeParseDhakaISO(hourly.time[i]);
         const parts = safeGetDhakaParts(tMs);
-        const temp = Math.round(Number(hourly.temperature_2m?.[i]) || 0);
-        const prob = Math.round(Number(hourly.precipitation_probability?.[i]) || 0);
-        const precip = Math.max(0, Number(hourly.precipitation?.[i]) || 0);
-        const code = Number(hourly.weather_code?.[i]) || 0;
-        const cloud = hourly.cloud_cover && hourly.cloud_cover[i] !== undefined ? Number(hourly.cloud_cover[i]) : 50;
-        const hum = hourly.relative_humidity_2m && hourly.relative_humidity_2m[i] !== undefined ? Number(hourly.relative_humidity_2m[i]) : null;
-        const dew = hourly.dew_point_2m && hourly.dew_point_2m[i] !== undefined ? Number(hourly.dew_point_2m[i]) : null;
-        const vis = hourly.visibility && hourly.visibility[i] !== undefined ? Number(hourly.visibility[i]) : null;
-        const isNight = isNightAtHour(hourly, i, parts.hour);
+        const rawTemp = safeNumber(hourly.temperature_2m?.[i], null);
+        const prob = Math.round(safeNumber(hourly.precipitation_probability?.[i], 0));
+        const precip = Math.max(0, safeNumber(hourly.precipitation?.[i], 0));
+        const code = safeNumber(hourly.weather_code?.[i], 0);
+        const cloud = safeNumber(hourly.cloud_cover?.[i], 50);
+        const hum = safeNumber(hourly.relative_humidity_2m?.[i], null);
+        const dew = safeNumber(hourly.dew_point_2m?.[i], null);
+        const vis = safeNumber(hourly.visibility?.[i], null);
+        const wind = safeNumber(hourly.wind_speed_10m?.[i], 0);
+        const gust = safeNumber(hourly.wind_gusts_10m?.[i], 0);
 
-        const info = classifyWeather({
-            code, precipMmH: precip, prob, cloud, isNight,
-            temp: hourly.temperature_2m?.[i], dewPoint: dew, humidity: hum, visibility: vis, hour: parts.hour
-        });
+        // "এখন" স্লটে Hero Card-এর সাথে ১০০% দিন/রাত ও আবহাওয়া আইকন সিঙ্ক (সূর্যোদয়/সূর্যাস্তে কোনো অমিল নয়!)
+        const isCurrentSlot = (i === startIdx && snap !== null);
+        const isNight = isCurrentSlot ? snap.isNight : isNightAtHour(hourly, i, parts.hour);
+        const solar = getSolarContext(data, isCurrentSlot ? nowMs : tMs, isNight, parts.hour);
+
+        const info = isCurrentSlot
+            ? snap.info
+            : classifyWeather({
+                code, precipMmH: precip, prob, cloud, isNight,
+                temp: rawTemp, dewPoint: dew, humidity: hum, visibility: vis,
+                windSpeed: wind, windGust: gust, hour: parts.hour, solar
+            });
 
         const div = document.createElement('div');
         div.className = 'hour-item';
@@ -1807,18 +1996,21 @@ function updateHourlyForecast(hourly, nowMs = Date.now()) {
         }
 
         const timeLabel = i === startIdx ? 'এখন' : formatHourBangla(parts.hour);
+        const tempDisplay = rawTemp !== null
+            ? (toBanglaNumber(Math.round(rawTemp)) + '°')
+            : (isCurrentSlot && snap.temp !== null ? (toBanglaNumber(Math.round(snap.temp)) + '°') : '-°');
 
         div.innerHTML = `
             <div class="hour-time">${timeLabel}</div>
             <div class="hour-icon">${info.icon}</div>
-            <div class="hour-temp">${toBanglaNumber(temp)}°</div>
+            <div class="hour-temp">${tempDisplay}</div>
             <div class="hour-rain ${prob >= 60 ? 'high' : ''}">${toBanglaNumber(prob)}%</div>
         `;
         container.appendChild(div);
     }
 }
 
-// সৎ ও সামঞ্জস্যপূর্ণ বৃষ্টির সম্ভাবনা মিটার (আগামী ৩ ঘণ্টা — কোনো কৃত্রিম ২০% ক্যাপ নেই!)
+// সৎ ও সামঞ্জস্যপূর্ণ বৃষ্টির সম্ভাবনা মিটার (আগামী ৩ ঘণ্টা — ঝড়ো হাওয়া ও বৃষ্টি সমন্বিত, কোনো কৃত্রিম ক্যাপ নেই!)
 function updateRainMeter(data, nowMs = Date.now()) {
     const hourly = data && data.hourly;
     if (!hourly || !Array.isArray(hourly.time)) return;
@@ -1834,24 +2026,32 @@ function updateRainMeter(data, nowMs = Date.now()) {
     let maxPrecip = 0;
     let maxCode = 0;
     let maxSeverity = 0;
+    let maxWind = safeNumber(data.current?.wind_speed_10m, 0);
+    let maxGust = safeNumber(data.current?.wind_gusts_10m, 0);
 
     for (let i = startIdx; i < Math.min(startIdx + 3, hourly.time.length); i++) {
-        const prob = Math.round(Number(hourly.precipitation_probability?.[i]) || 0);
-        const precip = Math.max(0, Number(hourly.precipitation?.[i]) || 0);
-        const code = Number(hourly.weather_code?.[i]) || 0;
-        const info = classifyWeather({ code, precipMmH: precip, prob, cloud: 80, isNight: false });
+        const prob = Math.round(safeNumber(hourly.precipitation_probability?.[i], 0));
+        const precip = Math.max(0, safeNumber(hourly.precipitation?.[i], 0));
+        const code = safeNumber(hourly.weather_code?.[i], 0);
+        const wind = safeNumber(hourly.wind_speed_10m?.[i], 0);
+        const gust = safeNumber(hourly.wind_gusts_10m?.[i], 0);
+        const info = classifyWeather({ code, precipMmH: precip, prob, cloud: 80, windSpeed: wind, windGust: gust, isNight: false });
 
         if (prob > maxProb) maxProb = prob;
         if (precip > maxPrecip) maxPrecip = precip;
         if (code > maxCode) maxCode = code;
+        if (wind > maxWind) maxWind = wind;
+        if (gust > maxGust) maxGust = gust;
         if (info.severity > maxSeverity) maxSeverity = info.severity;
     }
 
-    // ১৫-মিনিট স্লটেও যদি আগামী ৩ ঘণ্টায় তীব্র বৃষ্টি থাকে তা বিবেচনা করা
+    // ১৫-মিনিট স্লটেও যদি আগামী ৩ ঘণ্টায় তীব্র বৃষ্টি বা ঝড়ো হাওয়া থাকে তা বিবেচনা করা
     const upcoming15 = getUpcomingRainSteps(data, nowMs, 180);
     for (const st of upcoming15) {
         if (st.precipMmH > maxPrecip) maxPrecip = st.precipMmH;
         if (st.code > maxCode) maxCode = st.code;
+        if (safeNumber(st.windSpeed, 0) > maxWind) maxWind = safeNumber(st.windSpeed, 0);
+        if (safeNumber(st.windGust, 0) > maxGust) maxGust = safeNumber(st.windGust, 0);
         if (st.info.severity > maxSeverity) maxSeverity = st.info.severity;
     }
 
@@ -1860,10 +2060,17 @@ function updateRainMeter(data, nowMs = Date.now()) {
     fill.style.width = displayProb + '%';
     value.textContent = toBanglaNumber(displayProb) + '%';
 
+    const peakWindDisplay = Math.round(Math.max(maxWind, maxGust));
+    const isSleetCode = maxCode === 66 || (maxCode >= 71 && maxCode <= 77) || maxCode === 85 || maxCode === 86;
+
     if (maxCode >= 95) {
         fill.classList.add('high');
         value.style.color = '#ef4444';
         text.textContent = 'আগামী ৩ ঘণ্টায় বজ্রসহ ঝড়বৃষ্টির আশঙ্কা! নিরাপদ আশ্রয়ে থাকুন।';
+    } else if (maxWind >= 60 || maxGust >= 80) {
+        fill.classList.add('high');
+        value.style.color = '#ef4444';
+        text.textContent = `আগামী ৩ ঘণ্টায় তীব্র ঝড়ো হাওয়ার আশঙ্কা (দমকা ~${toBanglaNumber(peakWindDisplay)} কি.মি./ঘণ্টা)! নিরাপদ আশ্রয়ে থাকুন।`;
     } else if (maxPrecip >= 10.0) {
         fill.classList.add('high');
         value.style.color = '#ef4444';
@@ -1872,6 +2079,14 @@ function updateRainMeter(data, nowMs = Date.now()) {
         fill.classList.add('high');
         value.style.color = '#f97316';
         text.textContent = 'ভারী বৃষ্টির আশঙ্কা আছে! জরুরি প্রয়োজন ছাড়া বের হবেন না, ছাতা সাথে রাখুন।';
+    } else if (maxWind >= 45 || maxGust >= 62) {
+        fill.classList.add('high');
+        value.style.color = '#f97316';
+        text.textContent = `দমকা ঝড়ো হাওয়া বইতে পারে (বেগ ~${toBanglaNumber(peakWindDisplay)} কি.মি./ঘণ্টা)। বাইরে বের হলে সতর্ক থাকুন।`;
+    } else if (isSleetCode) {
+        fill.classList.add('medium');
+        value.style.color = '#38bdf8';
+        text.textContent = 'হালকা শিলা বা তুষারজাতীয় বৃষ্টিপাত হতে পারে। সাবধানে চলাচল করুন।';
     } else if (maxPrecip >= 1.5 || maxCode === 63 || maxCode === 81) {
         fill.classList.add('medium');
         value.style.color = '#f59e0b';
@@ -1880,7 +2095,7 @@ function updateRainMeter(data, nowMs = Date.now()) {
         fill.classList.add('medium');
         value.style.color = '#38bdf8';
         text.textContent = 'হালকা বৃষ্টি হতে পারে। বাইরে বের হলে ছাতা রাখলে ভালো।';
-    } else if (maxPrecip >= 0.1 || (maxCode >= 51 && maxCode <= 57)) {
+    } else if (maxSeverity >= 1 || (maxCode >= 51 && maxCode <= 57) || (maxPrecip >= 0.1 && displayProb >= 20)) {
         fill.classList.add('low');
         value.style.color = '#38bdf8';
         text.textContent = 'হালকা গুঁড়ি গুঁড়ি বৃষ্টি হতে পারে।';
@@ -1905,26 +2120,35 @@ function updateRainForecastTimeline(data, nowMs = Date.now()) {
 
     const hourly = data.hourly;
     const startIdx = Math.max(0, findCurrentHourIndex(hourly, nowMs));
+    const snap = data.current ? getCurrentWeatherSnapshot(data, nowMs) : null;
 
     const container = document.getElementById('rain-timeline');
     if (!container) return;
     container.innerHTML = '';
 
     for (let i = startIdx; i < Math.min(startIdx + 24, hourly.time.length); i++) {
-        const prob = Math.round(Number(hourly.precipitation_probability?.[i]) || 0);
-        const precip = Math.max(0, Number(hourly.precipitation?.[i]) || 0);
+        const prob = Math.round(safeNumber(hourly.precipitation_probability?.[i], 0));
+        const precip = Math.max(0, safeNumber(hourly.precipitation?.[i], 0));
         const tMs = safeParseDhakaISO(hourly.time[i]);
         const parts = safeGetDhakaParts(tMs);
-        const code = Number(hourly.weather_code?.[i]) || 0;
-        const cloud = hourly.cloud_cover && hourly.cloud_cover[i] !== undefined ? Number(hourly.cloud_cover[i]) : 50;
-        const hum = hourly.relative_humidity_2m && hourly.relative_humidity_2m[i] !== undefined ? Number(hourly.relative_humidity_2m[i]) : null;
-        const dew = hourly.dew_point_2m && hourly.dew_point_2m[i] !== undefined ? Number(hourly.dew_point_2m[i]) : null;
-        const vis = hourly.visibility && hourly.visibility[i] !== undefined ? Number(hourly.visibility[i]) : null;
-        const isNight = isNightAtHour(hourly, i, parts.hour);
-        const info = classifyWeather({
-            code, precipMmH: precip, prob, cloud, isNight,
-            temp: hourly.temperature_2m?.[i], dewPoint: dew, humidity: hum, visibility: vis, hour: parts.hour
-        });
+        const code = safeNumber(hourly.weather_code?.[i], 0);
+        const cloud = safeNumber(hourly.cloud_cover?.[i], 50);
+        const hum = safeNumber(hourly.relative_humidity_2m?.[i], null);
+        const dew = safeNumber(hourly.dew_point_2m?.[i], null);
+        const vis = safeNumber(hourly.visibility?.[i], null);
+        const wind = safeNumber(hourly.wind_speed_10m?.[i], 0);
+        const gust = safeNumber(hourly.wind_gusts_10m?.[i], 0);
+
+        const isCurrentSlot = (i === startIdx && snap !== null);
+        const isNight = isCurrentSlot ? snap.isNight : isNightAtHour(hourly, i, parts.hour);
+        const solar = getSolarContext(data, isCurrentSlot ? nowMs : tMs, isNight, parts.hour);
+        const info = isCurrentSlot
+            ? snap.info
+            : classifyWeather({
+                code, precipMmH: precip, prob, cloud, isNight,
+                temp: safeNumber(hourly.temperature_2m?.[i], null), dewPoint: dew, humidity: hum, visibility: vis,
+                windSpeed: wind, windGust: gust, hour: parts.hour, solar
+            });
 
         let level = 'low';
         let className = 'rain-low';
@@ -2007,15 +2231,17 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const h = parts.hour;
         const dayDiff = parts.daySerial - baseParts.daySerial;
 
-        const temp = hourly.temperature_2m?.[i] !== undefined ? Number(hourly.temperature_2m[i]) : 28;
-        const feels = hourly.apparent_temperature?.[i] !== undefined ? Number(hourly.apparent_temperature[i]) : temp;
-        const prob = hourly.precipitation_probability?.[i] !== undefined ? Math.round(Number(hourly.precipitation_probability[i])) : 0;
-        const precip = hourly.precipitation?.[i] !== undefined ? Math.max(0, Number(hourly.precipitation[i])) : 0;
-        const cloud = hourly.cloud_cover?.[i] !== undefined ? Number(hourly.cloud_cover[i]) : 50;
-        const code = hourly.weather_code?.[i] !== undefined ? Number(hourly.weather_code[i]) : 0;
-        const hum = hourly.relative_humidity_2m?.[i] !== undefined ? Number(hourly.relative_humidity_2m[i]) : null;
-        const dew = hourly.dew_point_2m?.[i] !== undefined ? Number(hourly.dew_point_2m[i]) : null;
-        const vis = hourly.visibility?.[i] !== undefined ? Number(hourly.visibility[i]) : null;
+        const temp = safeNumber(hourly.temperature_2m?.[i], 28);
+        const feels = safeNumber(hourly.apparent_temperature?.[i], temp);
+        const prob = Math.round(safeNumber(hourly.precipitation_probability?.[i], 0));
+        const precip = Math.max(0, safeNumber(hourly.precipitation?.[i], 0));
+        const cloud = safeNumber(hourly.cloud_cover?.[i], 50);
+        const code = safeNumber(hourly.weather_code?.[i], 0);
+        const hum = safeNumber(hourly.relative_humidity_2m?.[i], null);
+        const dew = safeNumber(hourly.dew_point_2m?.[i], null);
+        const vis = safeNumber(hourly.visibility?.[i], null);
+        const wind = safeNumber(hourly.wind_speed_10m?.[i], 0);
+        const gust = safeNumber(hourly.wind_gusts_10m?.[i], 0);
         const isNight = isNightAtHour(hourly, i, h);
 
         let slotTitle = '';
@@ -2030,13 +2256,12 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             slotTitle = `${dayWord} দুপুর ও বিকেল`;
             slotGroupKey = `slot_${dayDiff}_afternoon`;
         } else if (h < 6 && dayDiff === 0) {
-            // রাত ১২টা–ভোর ৫টায় অ্যাপ খুললে স্বতন্ত্র শিরোনাম, যাতে পরের সন্ধ্যার সাথে ডুপ্লিকেট না হয়!
             slotTitle = 'আজ ভোররাত ও ভোর';
             slotGroupKey = 'slot_-1_predawn';
         } else {
             const overnightDay = (h < 6) ? (dayDiff - 1) : dayDiff;
             const prefix = overnightDay <= 0 ? 'আজ' : (overnightDay === 1 ? 'কাল' : 'পরশু');
-            slotTitle = `${prefix} সন্ধ্যা ও রাত`;
+            slotTitle = (overnightDay <= 0 && h >= 21) ? 'আজ রাত ও ভোর' : `${prefix} সন্ধ্যা ও রাত`;
             slotGroupKey = `slot_${overnightDay}_overnight`;
         }
 
@@ -2062,6 +2287,8 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
                 humids: [hum],
                 dews: [dew],
                 visibs: [vis],
+                winds: [wind],
+                gusts: [gust],
                 isNights: [isNight]
             };
         } else {
@@ -2077,6 +2304,8 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             curSegment.humids.push(hum);
             curSegment.dews.push(dew);
             curSegment.visibs.push(vis);
+            curSegment.winds.push(wind);
+            curSegment.gusts.push(gust);
             curSegment.isNights.push(isNight);
         }
     }
@@ -2085,6 +2314,11 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
     let segmentCardsHtml = '';
     const spokenSegments = [];
     let anySignificantRain = false;
+    let anySevereWind = false;
+    let anyDenseFog = false;
+    let maxTemp24 = -Infinity;
+    let maxFeels24 = -Infinity;
+    let minTemp24 = Infinity;
 
     segments.forEach((seg) => {
         const isNightSegment = seg.isNights.filter(Boolean).length >= Math.ceil(seg.isNights.length / 2);
@@ -2093,27 +2327,41 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const maxFeels = Math.round(Math.max(...seg.feels));
         const maxProb = Math.max(...seg.probs);
         const maxPrecip = Math.max(...seg.precips);
+        const maxWind = Math.max(...seg.winds);
+        const maxGust = Math.max(...seg.gusts);
         const avgCloud = Math.round(seg.clouds.reduce((a, b) => a + b, 0) / seg.clouds.length);
 
-        // স্লটের সর্বোচ্চ তীব্রতার আবহাওয়া ও কুয়াশা একক ক্লাসিফায়ার থেকে নেওয়া
+        if (maxTemp > maxTemp24) maxTemp24 = maxTemp;
+        if (maxFeels > maxFeels24) maxFeels24 = maxFeels;
+        if (minTemp < minTemp24) minTemp24 = minTemp;
+
+        // স্লটের সর্বোচ্চ তীব্রতার আবহাওয়া, কুয়াশা ও ঝড়ো হাওয়া একক ক্লাসিফায়ার থেকে নেওয়া
         let peakIdx = 0;
         let mistyHoursCount = 0;
+        let denseFogHoursCount = 0;
         let peakInfo = classifyWeather({
             code: seg.codes[0], precipMmH: seg.precips[0], prob: seg.probs[0], cloud: seg.clouds[0], isNight: seg.isNights[0],
-            temp: seg.temps[0], dewPoint: seg.dews[0], humidity: seg.humids[0], visibility: seg.visibs[0], hour: seg.hours[0]
+            temp: seg.temps[0], dewPoint: seg.dews[0], humidity: seg.humids[0], visibility: seg.visibs[0],
+            windSpeed: seg.winds[0], windGust: seg.gusts[0], hour: seg.hours[0]
         });
-        if (peakInfo.tier === 'fog' || peakInfo.tier === 'mist') mistyHoursCount++;
+        if (peakInfo.fogLevel >= 2) denseFogHoursCount++;
+        else if (peakInfo.fogLevel === 1) mistyHoursCount++;
+
         for (let j = 1; j < seg.hours.length; j++) {
             const info = classifyWeather({
                 code: seg.codes[j], precipMmH: seg.precips[j], prob: seg.probs[j], cloud: seg.clouds[j], isNight: seg.isNights[j],
-                temp: seg.temps[j], dewPoint: seg.dews[j], humidity: seg.humids[j], visibility: seg.visibs[j], hour: seg.hours[j]
+                temp: seg.temps[j], dewPoint: seg.dews[j], humidity: seg.humids[j], visibility: seg.visibs[j],
+                windSpeed: seg.winds[j], windGust: seg.gusts[j], hour: seg.hours[j]
             });
-            if (info.tier === 'fog' || info.tier === 'mist') mistyHoursCount++;
+            if (info.fogLevel >= 2) denseFogHoursCount++;
+            else if (info.fogLevel === 1) mistyHoursCount++;
             if (info.severity > peakInfo.severity || (info.severity === peakInfo.severity && seg.precips[j] > seg.precips[peakIdx])) {
                 peakInfo = info;
                 peakIdx = j;
             }
         }
+        if (denseFogHoursCount > 0) anyDenseFog = true;
+        if (maxWind >= 45 || maxGust >= 62) anySevereWind = true;
 
         const startStr = formatHourBangla(seg.startHour);
         const endStr = formatHourBangla(seg.endHour);
@@ -2127,7 +2375,6 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             ? `${startPrefix}${startStr}`
             : `${startPrefix}${startStr} থেকে ${endPrefix}${endStr} পর্যন্ত`;
 
-        // সৎ মেঘলা অবস্থা (কোনো ভুয়া আর্দ্রতা বিয়োগ নেই!)
         const cloudState = avgCloud < 15
             ? 'পরিষ্কার'
             : (avgCloud < 40 ? 'প্রায় পরিষ্কার' : (avgCloud < 75 ? 'আংশিক মেঘলা' : 'মেঘাচ্ছন্ন'));
@@ -2143,22 +2390,30 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         // সক্রিয় বৃষ্টির ঘণ্টাগুলো চিহ্নিত করা
         const activeRainIndices = [];
         for (let j = 0; j < seg.hours.length; j++) {
-            const hInfo = classifyWeather({ code: seg.codes[j], precipMmH: seg.precips[j], prob: seg.probs[j], cloud: seg.clouds[j], isNight: seg.isNights[j] });
+            const hInfo = classifyWeather({
+                code: seg.codes[j], precipMmH: seg.precips[j], prob: seg.probs[j], cloud: seg.clouds[j], isNight: seg.isNights[j],
+                windSpeed: seg.winds[j], windGust: seg.gusts[j], hour: seg.hours[j]
+            });
             if (hInfo.isRaining) activeRainIndices.push(j);
         }
 
         let rainDescHtml = '';
         let spokenRain = '';
 
-        if (peakInfo.severity >= 5) {
-            // বজ্রঝড় (বৃষ্টি ০.৮ মি.মি. হোক বা ২০ মি.মি., কখনোই বাদ পড়বে না!)
+        if (peakInfo.tier === 'severe_gale' || peakInfo.tier === 'gale') {
+            anySevereWind = true;
+            if (maxPrecip >= 0.4) anySignificantRain = true;
+            const peakH = seg.hours[peakIdx];
+            const gustNote = maxGust >= 50 ? ` (দমকা হাওয়া ${toBanglaNumber(Math.round(maxGust))} কি.মি./ঘণ্টা পর্যন্ত)` : '';
+            rainDescHtml = `বিশেষ করে <strong>${formatHourBanglaPossessive(peakH)} দিকে ${peakInfo.alertLabel}</strong> বয়ে যেতে পারে${gustNote}।`;
+            spokenRain = `বিশেষ করে ${formatHourBanglaPossessive(peakH)} দিকে ${peakInfo.alertLabel} বয়ে যাওয়ার আশঙ্কা রয়েছে`;
+        } else if (peakInfo.severity >= 5) {
             anySignificantRain = true;
             const peakH = seg.hours[peakIdx];
             const precipNote = maxPrecip >= 0.1 ? ` (আনুমানিক ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)` : '';
             rainDescHtml = `বিশেষ করে <strong>${formatHourBanglaPossessive(peakH)} দিকে</strong> ${peakInfo.alertLabel}র আশঙ্কা রয়েছে${precipNote}।`;
             spokenRain = `বিশেষ করে ${formatHourBanglaPossessive(peakH)} দিকে ${peakInfo.alertLabel}র আশঙ্কা রয়েছে`;
         } else if (peakInfo.severity >= 1) {
-            // অতি ভারী / ভারী / মাঝারি / হালকা / গুঁড়ি বৃষ্টি — সব স্তর সঠিকভাবে প্রদর্শিত হবে!
             if (peakInfo.severity >= 2 || maxProb >= 50) anySignificantRain = true;
             const intensity = peakInfo.alertLabel;
             const precipNote = maxPrecip >= 0.4 ? ` (সর্বোচ্চ ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)` : '';
@@ -2181,12 +2436,14 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
                     spokenRain = `বিশেষ করে ${rangeStr} ${intensity} হতে পারে`;
                 }
             } else {
-                const spanLabel = isNightSegment ? 'রাতজুড়ে থেমে থেমে' : 'মাঝে মাঝে';
+                // ১–২ ঘণ্টার ছোট স্লটে (যেমন ভোর ৫:৩০) কখনো "রাতজুড়ে" বলা হবে না!
+                const spanLabel = seg.hours.length <= 2
+                    ? `${formatHourBanglaPossessive(seg.startHour)} দিকে`
+                    : (isNightSegment ? 'রাতজুড়ে থেমে থেমে' : 'মাঝে মাঝে');
                 rainDescHtml = `${spanLabel} <strong>${intensity}</strong> হতে পারে${precipNote}।`;
                 spokenRain = `${spanLabel} ${intensity} হতে পারে`;
             }
         } else if (maxProb >= 50) {
-            // বৃষ্টিপাত ০ মি.মি. কিন্তু সম্ভাবনা ৫০%+ (সৎ ব্যাখ্যা)
             anySignificantRain = true;
             rainDescHtml = `বৃষ্টির সম্ভাবনা রয়েছে (সর্বোচ্চ ${toBanglaNumber(maxProb)}%), তবে এখনো ভারী বৃষ্টিপাতের নিশ্চিত আভাস নেই।`;
             spokenRain = `বৃষ্টির সম্ভাবনা রয়েছে প্রায় ${toBanglaNumber(maxProb)} শতাংশ, তবে এখনো ভারী বর্ষণের নিশ্চিত আভাস নেই`;
@@ -2198,17 +2455,25 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             spokenRain = 'বৃষ্টির সম্ভাবনা নেই, আবহাওয়া মূলত শুষ্ক থাকবে';
         }
 
-        const hasMorningOrNightMist = peakInfo.severity === 0 && mistyHoursCount > 0;
-        const mostlyMisty = hasMorningOrNightMist && mistyHoursCount >= Math.ceil(seg.hours.length / 2);
+        const hasDenseFog = peakInfo.severity === 0 && denseFogHoursCount > 0;
+        const hasMistOnly = peakInfo.severity === 0 && !hasDenseFog && mistyHoursCount > 0;
+        const mostlyFoggy = (denseFogHoursCount + mistyHoursCount) >= Math.ceil(seg.hours.length / 2);
 
         const cardIcon = peakInfo.severity >= 1
             ? peakInfo.emoji
-            : (mostlyMisty ? '🌫️' : (isNightSegment ? (avgCloud >= 40 ? '☁️' : '🌙') : (avgCloud < 15 ? '☀️' : (avgCloud < 40 ? '🌤️' : (avgCloud < 75 ? '⛅' : '☁️')))));
+            : ((hasDenseFog || mostlyFoggy) ? '🌫️' : (isNightSegment ? (avgCloud >= 40 ? '☁️' : '🌙') : (avgCloud < 15 ? '☀️' : (avgCloud < 40 ? '🌤️' : (avgCloud < 75 ? '⛅' : '☁️')))));
 
-        const mistSuffix = hasMorningOrNightMist
-            ? (isNightSegment ? ' ভোরের দিকে হালকা কুয়াশা থাকতে পারে।' : ' সকালের প্রথমভাগে হালকা কুয়াশা থাকতে পারে।')
-            : '';
-        const cardTextHtml = `${rainDescHtml}${mistSuffix} আকাশ মূলত ${cloudState} থাকবে, তাপমাত্রা ${tempRangeStr}${feelsStr}।`;
+        let fogSuffix = '';
+        let spokenFog = '';
+        if (hasDenseFog) {
+            fogSuffix = ' <strong>ঘন কুয়াশা</strong> থাকতে পারে, চলাচলে সতর্ক থাকুন।';
+            spokenFog = ', পাশাপাশি ঘন কুয়াশা থাকতে পারে';
+        } else if (hasMistOnly) {
+            fogSuffix = isNightSegment ? ' ভোরের দিকে হালকা কুয়াশা থাকতে পারে।' : ' সকালের প্রথমভাগে হালকা কুয়াশা থাকতে পারে।';
+            spokenFog = ', পাশাপাশি হালকা কুয়াশা থাকতে পারে';
+        }
+
+        const cardTextHtml = `${rainDescHtml}${fogSuffix} আকাশ মূলত ${cloudState} থাকবে, তাপমাত্রা ${tempRangeStr}${feelsStr}।`;
 
         segmentCardsHtml += `
             <div class="forecast-segment-card">
@@ -2220,12 +2485,18 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             </div>
         `;
 
-        spokenSegments.push(`${timePhrase} আকাশ মূলত ${cloudState} থাকবে, ${tempPhrase} এবং ${spokenRain}${hasMorningOrNightMist ? ', পাশাপাশি হালকা কুয়াশা থাকতে পারে' : ''}।`);
+        spokenSegments.push(`${timePhrase} আকাশ মূলত ${cloudState} থাকবে, ${tempPhrase} এবং ${spokenRain}${spokenFog}।`);
     });
 
     let audioScript = `${locationName} এলাকার আগামী ২৪ ঘণ্টার আবহাওয়া পূর্বাভাস। ${spokenSegments.join(' ')}`;
-    if (anySignificantRain) {
+    if (anySevereWind) {
+        audioScript += ' সামগ্রিক পরামর্শ: তীব্র ঝড়ো হাওয়ার আশঙ্কা রয়েছে, নিরাপদ আশ্রয়ে থাকুন।';
+    } else if (anySignificantRain) {
         audioScript += ' সামগ্রিক পরামর্শ: বৃষ্টির সময়ে বাইরে বের হলে সাথে ছাতা রাখার অনুরোধ করা হচ্ছে।';
+    } else if (maxTemp24 >= 38 || maxFeels24 >= 43) {
+        audioScript += ' সামগ্রিক পরামর্শ: তীব্র গরম ও তাপপ্রবাহের আশঙ্কা রয়েছে, প্রচুর পানি পান করুন এবং দুপুরের রোদ এড়িয়ে চলুন।';
+    } else if (minTemp24 <= 10 || anyDenseFog) {
+        audioScript += ' সামগ্রিক পরামর্শ: তীব্র শীত ও ঘন কুয়াশা থাকতে পারে, পর্যাপ্ত গরম কাপড় পরুন এবং চলাচলে সতর্ক থাকুন।';
     } else {
         audioScript += ' সামগ্রিকভাবে আবহাওয়া স্বাভাবিক ও শুষ্ক থাকবে।';
     }
@@ -2248,7 +2519,7 @@ function getSmartTimeText(minutes) {
     return 'আর ' + toBanglaNumber(Math.round(m / 60)) + ' ঘন্টায়';
 }
 
-// ============ Rain Alert Banner System (Start-Time Accurate!) ============
+// ============ All-Hazard Alert Banner System (Severity-Prioritized!) ============
 function checkForRainAlert(data, nowMs = Date.now()) {
     if (!data || !data.hourly) return;
 
@@ -2264,10 +2535,14 @@ function checkForRainAlert(data, nowMs = Date.now()) {
     let firstRainStep = null;
     let peakRainStep = null;
     let firstThunderStep = null;
+    let firstSevereWindStep = null;
 
     for (const st of steps) {
         if (st.code >= 95 && !firstThunderStep) {
             firstThunderStep = st;
+        }
+        if (isAlertWorthyWind(st) && !firstSevereWindStep) {
+            firstSevereWindStep = st;
         }
         if (isAlertWorthyRain(st)) {
             if (!firstRainStep) firstRainStep = st;
@@ -2284,51 +2559,96 @@ function checkForRainAlert(data, nowMs = Date.now()) {
     let descText = '';
     let message = '';
 
-    // ১. এখনই বজ্রঝড় বা মাঝারি/ভারী বৃষ্টি চলমান
+    // ১. এখনই সর্বোচ্চ বিপদ (বজ্রঝড় / ঘূর্ণিঝড় বাতাস — severity 5)
     if (snap.info.severity >= 5) {
         level = 'high';
-        iconText = '⛈️';
-        titleText = '⚡ বজ্রঝড় চলছে!';
+        iconText = snap.info.emoji || '⛈️';
+        titleText = snap.info.tier === 'severe_gale' ? '🌪️ তীব্র ঝড়ো হাওয়া চলছে!' : '⚡ বজ্রঝড় চলছে!';
         descText = `বর্তমানে ${snap.info.desc} হচ্ছে। নিরাপদ আশ্রয়ে থাকুন।`;
         message = `সতর্কতা! বর্তমানে ${snap.info.desc} হচ্ছে। নিরাপদ আশ্রয়ে থাকুন।`;
-    } else if (snap.info.severity >= 4) {
+    }
+    // ২. আসন্ন প্রাণঘাতী বজ্রঝড়/শিলাবৃষ্টি (চলমান মাঝারি বৃষ্টি থাকলেও এটিকে কখনো ঢেকে দেওয়া যাবে না!)
+    else if (firstThunderStep) {
+        level = 'high';
+        iconText = '⛈️';
+        titleText = firstThunderStep.code === 96 || firstThunderStep.code === 99 ? '⚡ বজ্র ও শিলাবৃষ্টি সতর্কতা!' : '⚡ বজ্রঝড় সতর্কতা';
+        const timeText = getSmartTimeText(firstThunderStep.diffMin);
+        const precipNote = firstThunderStep.precipMmH >= 0.5 ? ` (আনুমানিক ${toBanglaNumber(firstThunderStep.precipMmH.toFixed(1))} মি.মি.)` : '';
+        const ongoingPrefix = snap.info.isRaining ? 'বর্তমানে বৃষ্টি চলছে, তবে ' : '';
+        descText = `${ongoingPrefix}${timeText} ${firstThunderStep.info.alertLabel} হতে পারে${precipNote}। নিরাপদ আশ্রয়ে থাকুন।`;
+        message = `সতর্কতা! ${ongoingPrefix}${timeText} ${firstThunderStep.info.alertLabel} হতে পারে। নিরাপদ আশ্রয়ে থাকুন।`;
+    }
+    // ৩. এখনই ভারী বৃষ্টি বা ঝড়ো হাওয়া (severity 4)
+    else if (snap.info.severity >= 4) {
+        level = 'high';
+        iconText = snap.info.emoji || '🌧️';
+        titleText = `🔴 ${snap.info.shortDesc} চলছে`;
+        if (snap.info.tier === 'gale') {
+            const gustText = Math.round(Math.max(snap.windSpeed, snap.windGust));
+            descText = `বর্তমানে ${snap.info.desc} বয়ে যাচ্ছে (বেগ প্রায় ${toBanglaNumber(gustText)} কি.মি./ঘণ্টা)। নিরাপদ আশ্রয়ে থাকুন।`;
+            message = `সতর্কতা! বর্তমানে ${snap.info.desc} বয়ে যাচ্ছে। নিরাপদ আশ্রয়ে থাকুন।`;
+        } else {
+            descText = `বর্তমানে ${snap.info.desc} হচ্ছে (প্রায় ${toBanglaNumber(snap.precipRateMmH.toFixed(1))} মি.মি./ঘণ্টা)। নিরাপদে থাকুন।`;
+            message = `সতর্কতা! বর্তমানে ${snap.info.desc} হচ্ছে। জরুরি প্রয়োজন ছাড়া বাইরে বের হবেন না।`;
+        }
+    }
+    // ৪. আসন্ন ঝড়ো হাওয়া / কালবৈশাখী / ঘূর্ণিঝড় বাতাস
+    else if (firstSevereWindStep) {
+        level = 'high';
+        iconText = '🌪️';
+        titleText = '🔴 ঝড়ো হাওয়ার সতর্কতা';
+        const timeText = getSmartTimeText(firstSevereWindStep.diffMin);
+        const maxSpd = Math.round(Math.max(firstSevereWindStep.windSpeed, firstSevereWindStep.windGust));
+        descText = `${timeText} তীব্র ঝড়ো হাওয়া বয়ে যেতে পারে (দমকা বেগ ~${toBanglaNumber(maxSpd)} কি.মি./ঘণ্টা)। নিরাপদ আশ্রয়ে থাকুন।`;
+        message = `সতর্কতা! ${timeText} তীব্র ঝড়ো হাওয়া বয়ে যেতে পারে। নিরাপদ আশ্রয়ে থাকুন।`;
+    }
+    // ৫. আসন্ন ভারী/অতি ভারী বৃষ্টি (চলমান মাঝারি বৃষ্টি থাকলেও সামনে ভারী বৃষ্টি হলে জানাবে)
+    else if (peakRainStep && peakRainStep.info.severity >= 4) {
         level = 'high';
         iconText = '🌧️';
-        titleText = `🔴 ${snap.info.shortDesc} চলছে`;
-        descText = `বর্তমানে ${snap.info.desc} হচ্ছে (প্রায় ${toBanglaNumber(snap.precipRateMmH.toFixed(1))} মি.মি./ঘণ্টা)। নিরাপদে থাকুন।`;
-        message = `সতর্কতা! বর্তমানে ${snap.info.desc} হচ্ছে। জরুরি প্রয়োজন ছাড়া বাইরে বের হবেন না।`;
-    } else if (snap.info.severity >= 3) {
+        titleText = `🔴 ${peakRainStep.info.shortDesc}র সতর্কতা`;
+        const startText = getSmartTimeText((firstRainStep || peakRainStep).diffMin);
+        if (snap.info.isRaining) {
+            descText = `বর্তমানে বৃষ্টি চলছে এবং ${getSmartTimeText(peakRainStep.diffMin)} ${peakRainStep.info.alertLabel} (${toBanglaNumber(peakRainStep.precipMmH.toFixed(1))} মি.মি.) হতে পারে।`;
+        } else if (firstRainStep && peakRainStep !== firstRainStep && peakRainStep.precipMmH > firstRainStep.precipMmH + 1.5) {
+            descText = `${startText} ${firstRainStep.info.alertLabel} শুরু হয়ে পরে ${peakRainStep.info.alertLabel} (${toBanglaNumber(peakRainStep.precipMmH.toFixed(1))} মি.মি.) পর্যন্ত বাড়তে পারে।`;
+        } else {
+            descText = `${startText} ${peakRainStep.info.alertLabel} শুরু হতে পারে (আনুমানিক ${toBanglaNumber(peakRainStep.precipMmH.toFixed(1))} মি.মি.)।`;
+        }
+        message = `সতর্কতা! ${descText}`;
+    }
+    // ৬. এখনই মাঝারি বৃষ্টি চলমান
+    else if (snap.info.severity >= 3) {
         level = 'medium';
         iconText = '🌧️';
         titleText = '🟡 বৃষ্টি চলছে';
         descText = `বর্তমানে ${snap.info.desc} হচ্ছে (${toBanglaNumber(snap.precipRateMmH.toFixed(1))} মি.মি./ঘণ্টা)। বাইরে গেলে ছাতা নিন।`;
         message = `বর্তমানে ${snap.info.desc} হচ্ছে। বাইরে বের হলে ছাতা সাথে রাখুন।`;
     }
-    // ২. আসন্ন বজ্রঝড় (বজ্রঝড়ের নিজের সময় দেখানো হবে!)
-    else if (firstThunderStep) {
-        level = 'high';
-        iconText = '⛈️';
-        titleText = '⚡ বজ্রঝড় সতর্কতা';
-        const timeText = getSmartTimeText(firstThunderStep.diffMin);
-        const precipNote = firstThunderStep.precipMmH >= 0.5 ? ` (আনুমানিক ${toBanglaNumber(firstThunderStep.precipMmH.toFixed(1))} মি.মি.)` : '';
-        descText = `${timeText} ${firstThunderStep.info.alertLabel} হতে পারে${precipNote}। নিরাপদ আশ্রয়ে থাকুন।`;
-        message = `সতর্কতা! ${timeText} ${firstThunderStep.info.alertLabel} হতে পারে। নিরাপদ আশ্রয়ে থাকুন।`;
-    }
-    // ৩. আসন্ন ভারী বা মাঝারি বৃষ্টি — সবসময় বৃষ্টি শুরুর সময় (firstRainStep) দেখাবে, সাথে পিক উল্লেখ করবে!
+    // ৭. আসন্ন হালকা/মাঝারি বৃষ্টি (বৃষ্টি শুরুর সময়!)
     else if (firstRainStep && peakRainStep) {
         const startText = getSmartTimeText(firstRainStep.diffMin);
-        const isHeavy = peakRainStep.info.severity >= 4;
-        level = isHeavy ? 'high' : 'medium';
-        iconText = isHeavy ? '🌧️' : '🌦️';
-        titleText = isHeavy ? `🔴 ${peakRainStep.info.shortDesc}র সতর্কতা` : '🟡 বৃষ্টির সতর্কতা';
-
-        if (peakRainStep !== firstRainStep && peakRainStep.precipMmH > firstRainStep.precipMmH + 1.5) {
-            descText = `${startText} ${firstRainStep.info.alertLabel} শুরু হতে পারে এবং পরে ${peakRainStep.info.alertLabel} (${toBanglaNumber(peakRainStep.precipMmH.toFixed(1))} মি.মি.) পর্যন্ত বাড়তে পারে।`;
-            message = `${startText} ${firstRainStep.info.alertLabel} শুরু হতে পারে এবং পরে বৃষ্টি বাড়ার আশঙ্কা রয়েছে। সাথে ছাতা রাখুন।`;
-        } else {
-            descText = `${startText} ${firstRainStep.info.alertLabel} শুরু হতে পারে (আনুমানিক ${toBanglaNumber(firstRainStep.precipMmH.toFixed(1))} মি.মি.)।`;
-            message = `${startText} ${firstRainStep.info.alertLabel} শুরু হতে পারে। বাইরে বের হলে ছাতা সাথে রাখুন।`;
-        }
+        level = 'medium';
+        iconText = '🌦️';
+        titleText = '🟡 বৃষ্টির সতর্কতা';
+        descText = `${startText} ${firstRainStep.info.alertLabel} শুরু হতে পারে (আনুমানিক ${toBanglaNumber(firstRainStep.precipMmH.toFixed(1))} মি.মি.)।`;
+        message = `${startText} ${firstRainStep.info.alertLabel} শুরু হতে পারে। বাইরে বের হলে ছাতা সাথে রাখুন।`;
+    }
+    // ৮. চরম তাপপ্রবাহ / শৈত্যপ্রবাহ / ঘন কুয়াশা সতর্কতা (বৃষ্টি না থাকলেও)
+    else if ((snap.temp !== null && snap.temp >= 40) || (snap.feelsLike !== null && snap.feelsLike >= 44)) {
+        level = 'high';
+        iconText = '🌡️';
+        titleText = '🔥 তীব্র তাপপ্রবাহ সতর্কতা';
+        descText = `বর্তমানে তাপমাত্রা ${toBanglaNumber(Math.round(snap.temp ?? 40))}°C (অনুভূত ${toBanglaNumber(Math.round(snap.feelsLike ?? snap.temp ?? 44))}°C)। প্রচুর পানি পান করুন এবং রোদ এড়িয়ে চলুন।`;
+        message = `সতর্কতা! বর্তমানে তীব্র তাপপ্রবাহ চলছে। প্রচুর পানি পান করুন এবং সরাসরি রোদ এড়িয়ে চলুন।`;
+    } else if ((snap.temp !== null && snap.temp <= 10) || snap.info.fogLevel >= 2) {
+        level = 'medium';
+        iconText = snap.info.fogLevel >= 2 ? '🌫️' : '❄️';
+        titleText = (snap.temp !== null && snap.temp <= 10) ? '❄️ শৈত্যপ্রবাহ সতর্কতা' : '🌫️ ঘন কুয়াশা সতর্কতা';
+        descText = (snap.temp !== null && snap.temp <= 10)
+            ? `বর্তমানে তাপমাত্রা ${toBanglaNumber(Math.round(snap.temp))}°C${snap.info.fogLevel >= 2 ? ' এবং ঘন কুয়াশা রয়েছে' : ''}। গরম কাপড় পরুন ও সাবধানে চলাচল করুন।`
+            : 'বর্তমানে ঘন কুয়াশায় দৃশ্যমানতা অনেক কম। যানবাহন ও চলাচলে বিশেষ সতর্কতা অবলম্বন করুন।';
+        message = descText;
     }
 
     if (level) {
@@ -2345,18 +2665,18 @@ function checkForRainAlert(data, nowMs = Date.now()) {
     appState.lastAlertLevel = level;
 }
 
-// ============ Timed Alerts (15/30/60 min before — Gap-free & Crash-proof!) ============
+// ============ Timed Alerts (15/30/60 min — Timestamp Dedup: Zero Midnight Spam!) ============
 function checkTimedAlerts(data, nowMs = Date.now()) {
     if (!data || !data.hourly) return;
     if (!appState.alertsGiven || typeof appState.alertsGiven !== 'object') {
         appState.alertsGiven = {};
     }
 
-    // পুরনো দিনের এলার্ট ফ্ল্যাগ পরিষ্কার করা
-    const todayKey = safeGetDhakaParts(nowMs).dateKey;
+    // ১৮ ঘণ্টার বেশি পুরনো এলার্ট ফ্ল্যাগ পরিষ্কার (মধ্যরাত ২৩:৩০ -> ০০:৩০ কী কখনোই মুছে যাবে না!)
     let mutated = false;
-    Object.keys(appState.alertsGiven).forEach(k => {
-        if (!k.includes(todayKey)) {
+    Object.entries(appState.alertsGiven).forEach(([k, v]) => {
+        const ts = typeof v === 'number' ? v : 0;
+        if (ts === 0 || (nowMs - ts) > 18 * 3600000) {
             delete appState.alertsGiven[k];
             mutated = true;
         }
@@ -2367,7 +2687,7 @@ function checkTimedAlerts(data, nowMs = Date.now()) {
     for (const st of steps) {
         if (st.diffMin < 5) continue;
         if (st.diffMin > 75) break;
-        if (!isAlertWorthyRain(st)) continue;
+        if (!isAlertWorthyRain(st) && !isAlertWorthyWind(st)) continue;
 
         const rainType = st.info.alertLabel;
         const timeStr = formatHourBangla(st.hour);
@@ -2377,9 +2697,9 @@ function checkTimedAlerts(data, nowMs = Date.now()) {
         if (appState.alertSettings.alert60 && st.diffMin >= 45 && st.diffMin <= 75) {
             const key = `60_${slotKey}`;
             if (!appState.alertsGiven[key]) {
-                appState.alertsGiven[key] = true;
+                appState.alertsGiven[key] = nowMs;
                 mutated = true;
-                triggerTimedAlert(`আর ১ ঘন্টার মধ্যে ${rainType} শুরু হতে পারে (${timeStr})। ছাতা সাথে রাখুন।`, 'medium');
+                triggerTimedAlert(`আর ১ ঘন্টার মধ্যে ${rainType} শুরু হতে পারে (${timeStr})। ছাতা ও সতর্কতা সাথে রাখুন।`, 'medium');
             }
             break;
         }
@@ -2388,7 +2708,7 @@ function checkTimedAlerts(data, nowMs = Date.now()) {
         if (appState.alertSettings.alert30 && st.diffMin >= 22 && st.diffMin < 45) {
             const key = `30_${slotKey}`;
             if (!appState.alertsGiven[key]) {
-                appState.alertsGiven[key] = true;
+                appState.alertsGiven[key] = nowMs;
                 mutated = true;
                 triggerTimedAlert(`আর ৩০ মিনিটে ${rainType} শুরু হতে পারে। নিরাপদ আশ্রয় নিন।`, 'high');
             }
@@ -2399,9 +2719,9 @@ function checkTimedAlerts(data, nowMs = Date.now()) {
         if (appState.alertSettings.alert15 && st.diffMin >= 5 && st.diffMin < 22) {
             const key = `15_${slotKey}`;
             if (!appState.alertsGiven[key]) {
-                appState.alertsGiven[key] = true;
+                appState.alertsGiven[key] = nowMs;
                 mutated = true;
-                triggerTimedAlert(`মাত্র ১৫ মিনিটে ${rainType} শুরু হতে পারে! এখনই ছাতা নিন!`, 'high');
+                triggerTimedAlert(`মাত্র ১৫ মিনিটে ${rainType} শুরু হতে পারে! এখনই নিরাপদ স্থানে থাকুন!`, 'high');
             }
             break;
         }
@@ -2797,9 +3117,11 @@ function toggleAudio() {
     if (!appState.audioEnabled) stopSpeaking();
 }
 
-function updateLastRefresh() {
-    const parts = safeGetDhakaParts(Date.now());
-    const timeStr = `${formatHourBangla(parts.hour)} ${toBanglaNumber(parts.minute)} মিনিট`;
+function updateLastRefresh(nowMs = Date.now()) {
+    const parts = safeGetDhakaParts(nowMs);
+    const timeStr = parts.minute === 0
+        ? formatHourBangla(parts.hour)
+        : `${formatHourBangla(parts.hour)} ${toBanglaNumber(parts.minute)} মিনিট`;
     const lastUpRefresh = document.getElementById('last-update');
     if (lastUpRefresh) lastUpRefresh.textContent = 'সর্বশেষ আপডেট: ' + timeStr;
 }

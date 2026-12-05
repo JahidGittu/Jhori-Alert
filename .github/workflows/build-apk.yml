@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.5.2"
+  APP_VERSION: "2.6.0"
 
 jobs:
   build-apk:
@@ -202,10 +202,10 @@ jobs:
                               location.optString("name", "আপনার এলাকা"));
                       }
 
-                      // forecast_days=2 + minutely_15 prevents midnight blind spot & gives 15-min precision
+                      // forecast_days=2 + minutely_15 + wind_gusts_10m prevents midnight & cyclone blind spots
                       String apiUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + lat
                           + "&longitude=" + lon
-                          + "&hourly=precipitation_probability,precipitation,weather_code"
+                          + "&hourly=precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m"
                           + "&minutely_15=precipitation,weather_code"
                           + "&timezone=Asia/Dhaka&forecast_days=2";
 
@@ -218,17 +218,28 @@ jobs:
                       JSONObject data = new JSONObject(response);
                       JSONObject hourly = data.getJSONObject("hourly");
                       JSONArray hTimes = hourly.getJSONArray("time");
-                      JSONArray hProbs = hourly.getJSONArray("precipitation_probability");
-                      JSONArray hPrecips = hourly.getJSONArray("precipitation");
+                      JSONArray hProbs = hourly.optJSONArray("precipitation_probability");
+                      JSONArray hPrecips = hourly.optJSONArray("precipitation");
                       JSONArray hCodes = hourly.has("weather_code")
-                          ? hourly.getJSONArray("weather_code")
-                          : hourly.getJSONArray("weathercode");
+                          ? hourly.optJSONArray("weather_code")
+                          : hourly.optJSONArray("weathercode");
+                      JSONArray hWinds = hourly.optJSONArray("wind_speed_10m");
+                      JSONArray hGusts = hourly.optJSONArray("wind_gusts_10m");
 
                       Map<String, Integer> hourProbMap = new HashMap<>();
+                      Map<String, Double> hourPrecipMap = new HashMap<>();
+                      Map<String, Integer> hourCodeMap = new HashMap<>();
+                      Map<String, Double> hourWindMap = new HashMap<>();
+                      Map<String, Double> hourGustMap = new HashMap<>();
                       for (int i = 0; i < hTimes.length(); i++) {
                           String ts = hTimes.getString(i);
                           if (ts.length() >= 13) {
-                              hourProbMap.put(ts.substring(0, 13), hProbs.optInt(i, 0));
+                              String hk = ts.substring(0, 13);
+                              hourProbMap.put(hk, safeInt(hProbs, i, 0));
+                              hourPrecipMap.put(hk, Math.max(0.0, safeDouble(hPrecips, i, 0.0)));
+                              hourCodeMap.put(hk, safeInt(hCodes, i, 0));
+                              hourWindMap.put(hk, Math.max(0.0, safeDouble(hWinds, i, 0.0)));
+                              hourGustMap.put(hk, Math.max(0.0, safeDouble(hGusts, i, 0.0)));
                           }
                       }
 
@@ -243,7 +254,6 @@ jobs:
                       hourFmt.setTimeZone(dhakaTz);
 
                       long nowMs = System.currentTimeMillis();
-                      String today = dayFmt.format(new Date(nowMs));
 
                       String settingsJson = prefs.getString("jhori_native_alert_settings",
                           "{\"alert15\":true,\"alert30\":true,\"alert60\":true}");
@@ -271,15 +281,25 @@ jobs:
                                   if (diffMin < 5) continue;
                                   if (diffMin > 75) break;
 
-                                  double precipMmH = mPrecips.optDouble(i, 0.0) * 4.0;
-                                  int code = (mCodes != null) ? mCodes.optInt(i, 0) : 0;
                                   String hourKey = ts.length() >= 13 ? ts.substring(0, 13) : "";
+                                  int hCode = hourCodeMap.containsKey(hourKey) ? hourCodeMap.get(hourKey) : 0;
+                                  double hPrecip = hourPrecipMap.containsKey(hourKey) ? hourPrecipMap.get(hourKey) : 0.0;
+                                  double windSpeed = hourWindMap.containsKey(hourKey) ? hourWindMap.get(hourKey) : 0.0;
+                                  double windGust = hourGustMap.containsKey(hourKey) ? hourGustMap.get(hourKey) : 0.0;
+
+                                  double m15RateMmH = Math.max(0.0, safeDouble(mPrecips, i, 0.0)) * 4.0;
+                                  int m15Code = safeInt(mCodes, i, 0);
+                                  // Merge hourly thunderstorm/heavy rain so minutely_15 never drops severe cells
+                                  int code = Math.max(m15Code, hCode >= 95 ? hCode : 0);
+                                  double precipMmH = (hCode >= 95 || hPrecip >= 1.5)
+                                      ? Math.max(m15RateMmH, hPrecip)
+                                      : m15RateMmH;
                                   int prob = hourProbMap.containsKey(hourKey)
                                       ? hourProbMap.get(hourKey)
                                       : (precipMmH >= 0.4 ? 70 : 0);
 
-                                  if (evaluateAndNotify(context, prefs, areaName, today, dayFmt, hourFmt,
-                                      t, diffMin, precipMmH, prob, code, alert15, alert30, alert60)) {
+                                  if (evaluateAndNotify(context, prefs, areaName, nowMs, dayFmt, hourFmt,
+                                      t, diffMin, precipMmH, prob, code, windSpeed, windGust, alert15, alert30, alert60)) {
                                       break;
                                   }
                               }
@@ -294,58 +314,78 @@ jobs:
                               if (diffMin < 5) continue;
                               if (diffMin > 75) break;
 
-                              double precipMmH = hPrecips.optDouble(i, 0.0);
-                              int prob = hProbs.optInt(i, 0);
-                              int code = hCodes.optInt(i, 0);
+                              double precipMmH = Math.max(0.0, safeDouble(hPrecips, i, 0.0));
+                              int prob = safeInt(hProbs, i, 0);
+                              int code = safeInt(hCodes, i, 0);
+                              double windSpeed = Math.max(0.0, safeDouble(hWinds, i, 0.0));
+                              double windGust = Math.max(0.0, safeDouble(hGusts, i, 0.0));
 
-                              if (evaluateAndNotify(context, prefs, areaName, today, dayFmt, hourFmt,
-                                  t, diffMin, precipMmH, prob, code, alert15, alert30, alert60)) {
+                              if (evaluateAndNotify(context, prefs, areaName, nowMs, dayFmt, hourFmt,
+                                  t, diffMin, precipMmH, prob, code, windSpeed, windGust, alert15, alert30, alert60)) {
                                   break;
                               }
                           }
                       }
 
-                      cleanOldAlertFlags(prefs, today);
+                      cleanOldAlertFlags(prefs, nowMs);
                       Log.d(TAG, "Weather check complete");
                   } catch (Exception e) {
                       Log.e(TAG, "Weather analysis error: " + e.getMessage(), e);
                   }
               }
 
+              private double safeDouble(JSONArray arr, int idx, double fallback) {
+                  if (arr == null || idx < 0 || idx >= arr.length() || arr.isNull(idx)) return fallback;
+                  double val = arr.optDouble(idx, fallback);
+                  return (Double.isNaN(val) || Double.isInfinite(val)) ? fallback : val;
+              }
+
+              private int safeInt(JSONArray arr, int idx, int fallback) {
+                  if (arr == null || idx < 0 || idx >= arr.length() || arr.isNull(idx)) return fallback;
+                  return arr.optInt(idx, fallback);
+              }
+
               private boolean evaluateAndNotify(
-                  Context context, SharedPreferences prefs, String areaName, String today,
+                  Context context, SharedPreferences prefs, String areaName, long nowMs,
                   SimpleDateFormat dayFmt, SimpleDateFormat hourFmt, Date slotDate,
                   long diffMin, double precipMmH, int prob, int code,
+                  double windSpeed, double windGust,
                   boolean alert15, boolean alert30, boolean alert60
               ) {
-                  // Unified rule matching app.js & sw.js 1:1
-                  boolean alertWorthy = (code >= 95) || (precipMmH >= 0.8 && prob >= 45) || (precipMmH >= 1.5);
-                  if (!alertWorthy) return false;
+                  // Unified rule matching app.js & sw.js 1:1 (Rain + Cyclone/Kalbaishakhi Gales)
+                  boolean rainWorthy = (code >= 95) || (precipMmH >= 0.8 && prob >= 45) || (precipMmH >= 1.5);
+                  boolean windWorthy = (windSpeed >= 45.0) || (windGust >= 62.0);
+                  if (!rainWorthy && !windWorthy) return false;
 
-                  String rainType = getRainType(precipMmH, code);
+                  String rainType = getRainType(precipMmH, code, windSpeed, windGust);
+                  boolean windOnly = !rainWorthy && windWorthy;
                   String hourStr = formatHourBangla(slotDate);
                   String slotKey = dayFmt.format(slotDate) + "_" + hourFmt.format(slotDate);
                   int notifIdBase = Math.abs(slotKey.hashCode()) % 10000;
+                  long dedupWindowMs = 18L * 3600L * 1000L;
 
-                  // Gap-free, overlap-free windows: 45..75, 22..44, 5..21
+                  // Gap-free, overlap-free windows (45..75, 22..44, 5..21) with 18h timestamp dedup (zero midnight spam!)
                   if (alert60 && diffMin >= 45 && diffMin <= 75) {
-                      String key = "alert_60_" + slotKey + "_" + today;
-                      if (!prefs.getBoolean(key, false)) {
-                          prefs.edit().putBoolean(key, true).apply();
+                      String key = "alert_ts_60_" + slotKey;
+                      long lastSent = prefs.getLong(key, 0L);
+                      if (lastSent == 0L || (nowMs - lastSent) > dedupWindowMs) {
+                          prefs.edit().putLong(key, nowMs).apply();
                           showNotification(context,
-                              "⏰ ১ ঘন্টা আগে সতর্কতা",
-                              areaName + "তে আর ১ ঘন্টার মধ্যে " + rainType + " শুরু হতে পারে (" + hourStr + ")। ছাতা রাখুন!",
-                              10000 + notifIdBase, false);
+                              windOnly ? "🌪️ ১ ঘন্টা আগে ঝড়ো হাওয়ার সতর্কতা" : "⏰ ১ ঘন্টা আগে সতর্কতা",
+                              areaName + "তে আর ১ ঘন্টার মধ্যে " + rainType + " শুরু হতে পারে (" + hourStr + ")। "
+                                  + (windOnly ? "নিরাপদ আশ্রয়ে থাকুন!" : "ছাতা ও সতর্কতা রাখুন!"),
+                              10000 + notifIdBase, windOnly);
                       }
                       return true;
                   }
 
                   if (alert30 && diffMin >= 22 && diffMin < 45) {
-                      String key = "alert_30_" + slotKey + "_" + today;
-                      if (!prefs.getBoolean(key, false)) {
-                          prefs.edit().putBoolean(key, true).apply();
+                      String key = "alert_ts_30_" + slotKey;
+                      long lastSent = prefs.getLong(key, 0L);
+                      if (lastSent == 0L || (nowMs - lastSent) > dedupWindowMs) {
+                          prefs.edit().putLong(key, nowMs).apply();
                           showNotification(context,
-                              "⚠️ ৩০ মিনিটে বৃষ্টি!",
+                              windOnly ? "🌪️ ৩০ মিনিটে ঝড়ো হাওয়া!" : "⚠️ ৩০ মিনিটে বৃষ্টি!",
                               areaName + "তে আর ৩০ মিনিটে " + rainType + " শুরু হতে পারে। নিরাপদ আশ্রয় নিন!",
                               20000 + notifIdBase, true);
                       }
@@ -353,12 +393,13 @@ jobs:
                   }
 
                   if (alert15 && diffMin >= 5 && diffMin < 22) {
-                      String key = "alert_15_" + slotKey + "_" + today;
-                      if (!prefs.getBoolean(key, false)) {
-                          prefs.edit().putBoolean(key, true).apply();
+                      String key = "alert_ts_15_" + slotKey;
+                      long lastSent = prefs.getLong(key, 0L);
+                      if (lastSent == 0L || (nowMs - lastSent) > dedupWindowMs) {
+                          prefs.edit().putLong(key, nowMs).apply();
                           showNotification(context,
-                              "🚨 মাত্র ১৫ মিনিটে বৃষ্টি!",
-                              areaName + "তে মাত্র ১৫ মিনিটে " + rainType + " শুরু হতে পারে! এখনই ছাতা নিন!",
+                              windOnly ? "🚨 ১৫ মিনিটে তীব্র ঝড়ো হাওয়া!" : "🚨 মাত্র ১৫ মিনিটে বৃষ্টি!",
+                              areaName + "তে মাত্র ১৫ মিনিটে " + rainType + " শুরু হতে পারে! এখনই নিরাপদ স্থানে থাকুন!",
                               30000 + notifIdBase, true);
                       }
                       return true;
@@ -694,12 +735,15 @@ jobs:
                   }
               }
 
-              // Matches app.js & sw.js 1:1
-              private String getRainType(double precipMmH, int code) {
+              // Matches app.js & sw.js 1:1 (All-Season: Thunder, Cyclone Gales, Rain, Sleet/Snow)
+              private String getRainType(double precipMmH, int code, double windSpeed, double windGust) {
                   if (code == 96 || code == 99) return "বজ্রসহ শিলাবৃষ্টি";
                   if (code >= 95) return "বজ্রসহ ঝড়বৃষ্টি";
+                  if (windSpeed >= 60.0 || windGust >= 80.0) return "তীব্র ঝড়ো হাওয়া";
                   if (precipMmH >= 10.0) return "অতি ভারী বৃষ্টি";
                   if (code == 65 || code == 67 || code == 82 || precipMmH >= 5.0) return "ভারী বৃষ্টি";
+                  if (windSpeed >= 45.0 || windGust >= 62.0) return "ঝড়ো হাওয়া";
+                  if (code == 66 || (code >= 71 && code <= 77) || code == 85 || code == 86) return "হালকা শিলা বা তুষারবৃষ্টি";
                   if (code == 63 || code == 81 || precipMmH >= 1.5) return "মাঝারি বৃষ্টি";
                   if (code == 61 || code == 80 || precipMmH >= 0.4) return "হালকা বৃষ্টি";
                   return "গুঁড়ি গুঁড়ি বৃষ্টি";
@@ -760,10 +804,19 @@ jobs:
                   }
               }
 
-              private void cleanOldAlertFlags(SharedPreferences prefs, String today) {
+              private void cleanOldAlertFlags(SharedPreferences prefs, long nowMs) {
                   SharedPreferences.Editor editor = prefs.edit();
-                  for (String key : prefs.getAll().keySet()) {
-                      if (key.startsWith("alert_") && !key.contains("_" + today)) {
+                  long expiryMs = 18L * 3600L * 1000L;
+                  for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+                      String key = entry.getKey();
+                      if (key.startsWith("alert_ts_")) {
+                          Object val = entry.getValue();
+                          long ts = (val instanceof Long) ? (Long) val : 0L;
+                          if (ts == 0L || (nowMs - ts) > expiryMs) {
+                              editor.remove(key);
+                          }
+                      } else if (key.startsWith("alert_")) {
+                          // Clean legacy date-string flags from older versions
                           editor.remove(key);
                       }
                   }
@@ -1063,7 +1116,7 @@ jobs:
           const storePassword = process.env.KEYSTORE_STORE_PASSWORD || 'jhorialert2026';
           const keyAlias = process.env.KEYSTORE_KEY_ALIAS || 'jhorialert';
           const keyPassword = process.env.KEYSTORE_KEY_PASSWORD || 'jhorialert2026';
-          const appVersion = process.env.APP_VERSION || '2.5.0';
+          const appVersion = process.env.APP_VERSION || '2.6.0';
           const runNumber = process.env.RUN_NUMBER || '1';
 
           const escapeGroovy = (v) => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -1157,7 +1210,7 @@ jobs:
           const fs = require('fs');
           const token = process.env.PUBLIC_TOKEN;
           const repo = 'JahidGittu/Jhori-Alert-App';
-          const appVersion = process.env.APP_VERSION || '2.5.2';
+          const appVersion = process.env.APP_VERSION || '2.6.0';
           const apkFileName = `Jhori-Alert-v${appVersion}.apk`;
           const apkPath = `output/${apkFileName}`;
           const runNum = process.env.RUN_NUMBER || '1';
@@ -1183,18 +1236,18 @@ jobs:
 
             const releaseName = `🌧️ ঝড়ি এলার্ট (Jhori Alert) v${appVersion} - Build #${runNum}`;
             const releaseBody = [
-              `## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v${appVersion} - অফিশিয়াল রিলিজ (Build #${runNum})`,
+              `## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v${appVersion} - সর্ব-ঋতু এন্টারপ্রাইজ রিলিজ (Build #${runNum})`,
               '',
               '✅ **সরাসরি APK ডাউনলোড:**',
               `নিচের **\`${apkFileName}\`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!`,
               '',
               '---',
-              `### 🌟 v${appVersion} এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:`,
-              '- 📍 **হাইব্রিড স্মার্ট অটো-লোকেশন:** GPS + বাংলাদেশ নেটওয়ার্ক ফলব্যাক — ফোন ও ল্যাপটপ উভয়েই স্বয়ংক্রিয়ভাবে সঠিক উপজেলা ও জেলা শনাক্ত',
-              '- 🎯 **একক কেন্দ্রীয় মেটিওরোলজি ইঞ্জিন:** হিরো কার্ড, রেইন মিটার, আওয়ারলি, ২৪ ঘণ্টার টাইমলাইন, ৪-স্লট কার্ড ও এলার্ট ব্যানারে ১০০% সামঞ্জস্যপূর্ণ তথ্য',
-              '- 🔊 **৩-স্তরের গ্যারান্টিড বাংলা ভয়েস এলার্ট:** Google TTS → Android Native TextToSpeech → সিস্টেম রিংটোন ফলব্যাক (কোনো এলার্ট আর নীরবে মিস হবে না)',
-              '- ⏱️ **১৫-মিনিট প্রিসিশন ও Doze-সেফ ব্যাকগ্রাউন্ড এলার্ট:** মধ্যরাত (১০:৩০–১২:০০) সহ ২৪/৭ নিরবচ্ছিন্ন ১৫/৩০/৬০ মিনিটের আগাম সতর্কতা',
-              '- 📦 **প্রফেশনাল ভার্সনড APK রিলিজ ও নির্ভরযোগ্য অটো-আপডেট চেকার**',
+              `### 🌟 v${appVersion} সর্ব-ঋতু এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:`,
+              '- 🌪️ **৬-ঋতু ও সর্ব-দুর্যোগ সুরক্ষা:** ঘূর্ণিঝড়/কালবৈশাখীর তীব্র দমকা হাওয়া (`wind_gusts_10m`), তীব্র তাপপ্রবাহ (অনুভূত তাপমাত্রা সহ), শৈত্যপ্রবাহ ও ঘন কুয়াশা সতর্কতা',
+              '- ⚡ **উচ্চ-অগ্রাধিকার বজ্রঝড় ও শিলাবৃষ্টি এলার্ট:** চলমান সাধারণ বৃষ্টি কখনোই আসন্ন বজ্রঝড়/শিলাবৃষ্টি বা `hourly` বজ্র-সেলকে ঢেকে রাখবে না',
+              '- 🌅 **জ্যোতির্বৈজ্ঞানিক সূর্যোদয়/সূর্যাস্ত ও Hero-Hourly ১০০% সিঙ্ক:** গ্রীষ্ম ও শীতে সকাল-সন্ধ্যায় আইকন ও বর্ণনায় কোনো অমিল নেই',
+              '- 🛡️ **জিরো-নাল সেফটি ও মধ্যরাত স্প্যাম-ফ্রি ডিডুপ:** API-তে `null` ডেটা বা রাত ১১:৩০→১২:৩০ ক্রসওভারে কোনো ভুল কুয়াশা বা ডুপ্লিকেট এলার্ট নয়',
+              '- 🔊 **৩-স্তরের গ্যারান্টিড বাংলা ভয়েস এলার্ট ও হাইব্রিড অটো-লোকেশন:** Google TTS → Android Native TTS → সিস্টেম রিংটোন + GPS/BD নেটওয়ার্ক লোকেশন',
               '',
               '---',
               '### 📦 বিল্ড তথ্য:',
@@ -1309,14 +1362,14 @@ jobs:
           tag_name: latest
           name: "ঝড়ি এলার্ট (Jhori Alert) v${{ env.APP_VERSION }} - Build #${{ github.run_number }}"
           body: |
-            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v${{ env.APP_VERSION }} - সর্বশেষ APK (Build #${{ github.run_number }})
+            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v${{ env.APP_VERSION }} - সর্ব-ঋতু এন্টারপ্রাইজ APK (Build #${{ github.run_number }})
 
-            ### 🌟 v${{ env.APP_VERSION }} এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:
-            - 📍 **হাইব্রিড স্মার্ট অটো-লোকেশন:** GPS + বাংলাদেশ নেটওয়ার্ক ফলব্যাক — ফোন ও ল্যাপটপ উভয়েই স্বয়ংক্রিয়ভাবে সঠিক উপজেলা ও জেলা শনাক্ত
-            - 🎯 **একক কেন্দ্রীয় মেটিওরোলজি ইঞ্জিন:** হিরো কার্ড, রেইন মিটার, আওয়ারলি, ২৪ ঘণ্টার টাইমলাইন, ৪-স্লট কার্ড ও এলার্ট ব্যানারে ১০০% সামঞ্জস্যপূর্ণ তথ্য
-            - 🔊 **৩-স্তরের গ্যারান্টিড বাংলা ভয়েস এলার্ট:** Google TTS → Android Native TextToSpeech → সিস্টেম রিংটোন ফলব্যাক
-            - ⏱️ **১৫-মিনিট প্রিসিশন ও Doze-সেফ ব্যাকগ্রাউন্ড এলার্ট:** মধ্যরাত (১০:৩০–১২:০০) সহ ২৪/৭ নিরবচ্ছিন্ন ১৫/৩০/৬০ মিনিটের আগাম সতর্কতা
-            - 📦 **প্রফেশনাল ভার্সনড APK (`Jhori-Alert-v${{ env.APP_VERSION }}.apk`) ও নির্ভরযোগ্য অটো-আপডেট**
+            ### 🌟 v${{ env.APP_VERSION }} সর্ব-ঋতু এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:
+            - 🌪️ **৬-ঋতু ও সর্ব-দুর্যোগ সুরক্ষা:** ঘূর্ণিঝড়/কালবৈশাখীর তীব্র দমকা হাওয়া (`wind_gusts_10m`), তীব্র তাপপ্রবাহ (অনুভূত তাপমাত্রা সহ), শৈত্যপ্রবাহ ও ঘন কুয়াশা সতর্কতা
+            - ⚡ **উচ্চ-অগ্রাধিকার বজ্রঝড় ও শিলাবৃষ্টি এলার্ট:** চলমান সাধারণ বৃষ্টি কখনোই আসন্ন বজ্রঝড়/শিলাবৃষ্টি বা `hourly` বজ্র-সেলকে ঢেকে রাখবে না
+            - 🌅 **জ্যোতির্বৈজ্ঞানিক সূর্যোদয়/সূর্যাস্ত ও Hero-Hourly ১০০% সিঙ্ক:** গ্রীষ্ম ও শীতে সকাল-সন্ধ্যায় আইকন ও বর্ণনায় কোনো অমিল নেই
+            - 🛡️ **জিরো-নাল সেফটি ও মধ্যরাত স্প্যাম-ফ্রি ডিডুপ:** API `null` সেফটি ও ১৮-ঘণ্টা টাইমস্ট্যাম্প ডিডুপ
+            - 🔊 **৩-স্তরের গ্যারান্টিড বাংলা ভয়েস এলার্ট ও ভার্সনড APK (`Jhori-Alert-v${{ env.APP_VERSION }}.apk`)**
           files: output/Jhori-Alert-v*.apk
           draft: false
           prerelease: false

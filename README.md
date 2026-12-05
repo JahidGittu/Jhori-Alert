@@ -1,15 +1,15 @@
-# 🌧️ ঝড়ি এলার্ট • Jhori Alert (v2.5.2)
-### বাংলাদেশের সকল এলাকার জন্য ইউনিফাইড ওয়েদার ইঞ্জিন, ১৫-মিনিট প্রিসিশন বৃষ্টির পূর্বাভাস ও বাংলা ভয়েস এলার্ট অ্যাপ
+# 🌧️ ঝড়ি এলার্ট • Jhori Alert (v2.6.0)
+### বাংলাদেশের ৬টি ঋতুর সর্ব-দুর্যোগ ইউনিফাইড ওয়েদার ইঞ্জিন, ১৫-মিনিট প্রিসিশন পূর্বাভাস ও বাংলা ভয়েস এলার্ট অ্যাপ
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/JahidGittu/Jhori-Alert/main/icon.jpg" alt="Jhori Alert App Icon" width="130" style="border-radius: 28px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);" />
 </p>
 
 <p align="center">
-  <a href="https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert-v2.5.2.apk">
-    <img src="https://img.shields.io/badge/Download_APK-v2.5.2_Latest-38bdf8?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
+  <a href="https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert-v2.6.0.apk">
+    <img src="https://img.shields.io/badge/Download_APK-v2.6.0_Latest-38bdf8?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
   </a>
-  <img src="https://img.shields.io/badge/Version-v2.5.2-emerald?style=for-the-badge" alt="Version 2.5.1" />
+  <img src="https://img.shields.io/badge/Version-v2.6.0-emerald?style=for-the-badge" alt="Version 2.6.0" />
   <img src="https://img.shields.io/badge/Platform-Android_APK_%7C_PWA-blueviolet?style=for-the-badge" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline_Ready-100%25-green?style=for-the-badge" alt="Offline Ready" />
 </p>
@@ -21,12 +21,12 @@
 
 ---
 
-## 🌟 প্রধান প্রধান ফিচারসমূহ (v2.5.2)
+## 🌟 প্রধান প্রধান ফিচারসমূহ (v2.6.0 — সর্ব-ঋতু এন্টারপ্রাইজ এডিশন)
 
-### 🎯 ১. একক কেন্দ্রীয় মেটিওরোলজি ইঞ্জিন (Single Source of Truth)
-- Open-Meteo স্ট্যান্ডার্ড API-এর `current`, `hourly`, `minutely_15` ও `daily` (সূর্যোদয়/সূর্যাস্ত) ডেটা একক WMO কোড ও মি.মি./ঘণ্টা মানদণ্ডে প্রক্রিয়াকরণ।
-- হিরো কার্ড, রেইন মিটার, আওয়ারলি পূর্বাভাস, ২৪ ঘণ্টার টাইমলাইন, ৪-স্লট কার্ড, এলার্ট ব্যানার, PWA Service Worker ও Android নেটিভ সার্ভিস — সর্বত্র ১০০% সামঞ্জস্যপূর্ণ ও নির্ভুল তথ্য।
-- ১৫-মিনিট (`current.interval = 900s`) এবং ৬০-মিনিট (`hourly`) বৃষ্টিপাতের হার সঠিকভাবে একক ইউনিটে সমন্বিত।
+### 🎯 ১. একক কেন্দ্রীয় সর্ব-ঋতু মেটিওরোলজি ইঞ্জিন (Single Source of Truth)
+- Open-Meteo স্ট্যান্ডার্ড API-এর `current`, `hourly`, `minutely_15` ও `daily` (`sunrise`, `sunset`, `dew_point_2m`, `visibility`, `wind_gusts_10m`) ডেটা একক WMO কোড (০–৯৯), মি.মি./ঘণ্টা ও দমকা হাওয়ার মানদণ্ডে প্রক্রিয়াকরণ।
+- হিরো কার্ড (অনুভূত তাপমাত্রা ও দমকা হাওয়াসহ), রেইন মিটার, আওয়ারলি পূর্বাভাস, ২৪ ঘণ্টার টাইমলাইন, ৪-স্লট কার্ড, এলার্ট ব্যানার, PWA Service Worker ও Android নেটিভ সার্ভিস — সর্বত্র ১০০% সামঞ্জস্যপূর্ণ ও নির্ভুল তথ্য।
+- ঘূর্ণিঝড়/কালবৈশাখী (≥৪৫ কি.মি. বাতাস / ≥৬২ কি.মি. দমকা), তীব্র তাপপ্রবাহ (≥৪০°C / অনুভূত ≥৪৪°C), শৈত্যপ্রবাহ (≤১০°C) এবং ঘন কুয়াশার স্বয়ংক্রিয় সতর্কতা।
 
 ### ⏰ ২. গ্যাপ-ফ্রি ১৫, ৩০ ও ৬০ মিনিট ব্যাকগ্রাউন্ড নোটিফিকেশন
 - 🚨 **১৫ মিনিট এলার্ট:** বৃষ্টি শুরুর ৫–২১ মিনিট পূর্বে জরুরি পুশ ও ভাইব্রেশন।
@@ -51,8 +51,8 @@
 ## 📥 সরাসরি APK ডাউনলোড ও ইনস্টলেশন
 
 1. সর্বশেষ সাইনড APK ফাইলটি ডাউনলোড করুন:
-   - 👉 **[Jhori-Alert-v2.5.2.apk সরাসরি ডাউনলোড করুন](https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert-v2.5.2.apk)**
-2. আপনার ফোনের **Downloads** ফোল্ডার থেকে `Jhori-Alert-v2.5.2.apk` ওপেন করে **Install** এ চাপুন।
+   - 👉 **[Jhori-Alert-v2.6.0.apk সরাসরি ডাউনলোড করুন](https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert-v2.6.0.apk)**
+2. আপনার ফোনের **Downloads** ফোল্ডার থেকে `Jhori-Alert-v2.6.0.apk` ওপেন করে **Install** এ চাপুন।
 3. প্রথমবার চালু করে আপনার বিভাগ, জেলা ও উপজেলা সিলেক্ট করে **"শুরু করুন"** চাপুন।
 
 ---
