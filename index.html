@@ -17,7 +17,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <!-- FontAwesome 6 Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=2.5.0">
+    <link rel="stylesheet" href="style.css?v=2.5.1">
 </head>
 <body>
     <!-- Hidden Update Banner (shows only when new version available) -->
@@ -70,8 +70,8 @@
             <button id="btn-gps" class="btn-large btn-gps" onclick="getGPSLocation()">
                 <span class="btn-icon"><i class="fa-solid fa-crosshairs" style="color: #60a5fa;"></i></span>
                 <span class="btn-text">
-                    <span class="btn-main">জিপিএস ব্যবহার করুন</span>
-                    <span class="btn-sub">স্বয়ংক্রিয় GPS লোকেশন নিন</span>
+                    <span class="btn-main">অটো লোকেশন ব্যবহার করুন</span>
+                    <span class="btn-sub">স্বয়ংক্রিয় GPS ও নেটওয়ার্ক লোকেশন নিন</span>
                 </span>
             </button>
             <div class="divider-text"><span>অথবা নিচে থেকে বেছে নিন</span></div>
@@ -347,7 +347,7 @@
                     <div class="update-status-panel">
                         <div class="version-info-row">
                             <span class="version-label">ইনস্টলড ভার্সন:</span>
-                            <span class="version-badge" id="current-version-badge">v2.5.0</span>
+                            <span class="version-badge" id="current-version-badge">v2.5.1</span>
                         </div>
 
                         <div id="manual-update-feedback" class="update-feedback-box" style="display: none;"></div>
@@ -436,8 +436,8 @@
         </div>
     </div>
 
-    <script src="data.js?v=2.5.0"></script>
-    <script src="app.js?v=2.5.0"></script>
+    <script src="data.js?v=2.5.1"></script>
+    <script src="app.js?v=2.5.1"></script>
     <script>
         // Service Worker Registration for PWA/Browser (Disabled in Native Capacitor App to prevent stale cache)
         const isCapacitorNative = !!window.Capacitor || window.location.protocol.startsWith('capacitor') || window.location.protocol === 'file:';

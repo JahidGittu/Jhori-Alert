@@ -4,7 +4,7 @@
 // ============================================
 
 // CI বিল্ডের সময় ইনজেক্ট করা মেটাডেটা
-const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.5.0';
+const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.5.1';
 const APP_BUILD_ID = '__BUILD_ID__';
 const APP_COMMIT_SHA = '__COMMIT_SHA__';
 
@@ -789,7 +789,7 @@ async function manualCheckForUpdates() {
         const apkAsset = release.assets && release.assets.find(a => a.name && a.name.endsWith('.apk'));
         const downloadUrl = apkAsset
             ? apkAsset.browser_download_url
-            : 'https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert.apk';
+            : 'https://github.com/JahidGittu/Jhori-Alert-App/releases/latest';
         const sizeMB = apkAsset ? (apkAsset.size / (1024 * 1024)).toFixed(1) : '4.8';
         const isNewer = isReleaseNewer(release);
         const safeReleaseName = safeEscapeHtml(release.name || release.tag_name || `v${APP_VERSION}`);
@@ -982,19 +982,171 @@ function getLocationDisplayName() {
     return loc.name || 'আপনার এলাকা';
 }
 
-// ============ GPS Location ============
+// ============ Smart Hybrid Auto-Location (GPS + Bangladesh Network Fallback) ============
+function findNearestBangladeshUpazila(lat, lon) {
+    let minDist = Infinity;
+    let nearestInfo = { name: 'আপনার অবস্থান', division: '', district: '', upazila: '', area: '' };
+
+    if (typeof BD_DIVISIONS !== 'undefined') {
+        Object.entries(BD_DIVISIONS).forEach(([divName, divData]) => {
+            Object.entries(divData.districts).forEach(([distName, distData]) => {
+                if (distData.upazilas) {
+                    Object.entries(distData.upazilas).forEach(([upName, upCoords]) => {
+                        const d = haversineDistance(lat, lon, upCoords.lat, upCoords.lon);
+                        if (d < minDist) {
+                            minDist = d;
+                            nearestInfo = {
+                                name: upName,
+                                division: divName,
+                                district: distName,
+                                upazila: upName,
+                                area: '',
+                                lat: upCoords.lat,
+                                lon: upCoords.lon
+                            };
+                        }
+                    });
+                }
+            });
+        });
+    }
+    return { nearestInfo, minDist };
+}
+
+// ব্রাউজার/Windows Wi-Fi BSSID যখন ভুল বিদেশি লোকেশন (যেমন চীন) দেয় বা GPS না থাকে,
+// তখন হাই-প্রিসিশন বাংলাদেশ নেটওয়ার্ক লোকেশন (BigDataCloud → ipinfo.io) থেকে অটো উপজেলা শনাক্ত করে
+async function detectBangladeshNetworkLocation() {
+    // Provider 1: BigDataCloud (ফ্রি, HTTPS, CORS-সাপোর্টেড, বাংলায় বিভাগ/জেলা/উপজেলা দেয়)
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=bn', {
+            signal: controller.signal,
+            cache: 'no-store'
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+            const data = await res.json();
+            const lat = Number(data.latitude);
+            const lon = Number(data.longitude);
+            if (data.countryCode === 'BD' && !isNaN(lat) && !isNaN(lon)) {
+                const { nearestInfo, minDist } = findNearestBangladeshUpazila(lat, lon);
+                if (minDist <= 60) {
+                    return { ...nearestInfo, lat, lon, source: 'network' };
+                }
+            }
+        }
+    } catch (e) {
+        console.warn('Primary network geolocation failed:', e);
+    }
+
+    // Provider 2: ipinfo.io (ব্যাকআপ HTTPS প্রোভাইডার)
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch('https://ipinfo.io/json', {
+            signal: controller.signal,
+            cache: 'no-store'
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+            const data = await res.json();
+            if (data.country === 'BD' && typeof data.loc === 'string' && data.loc.includes(',')) {
+                const [latStr, lonStr] = data.loc.split(',');
+                const lat = Number(latStr);
+                const lon = Number(lonStr);
+                if (!isNaN(lat) && !isNaN(lon)) {
+                    const { nearestInfo, minDist } = findNearestBangladeshUpazila(lat, lon);
+                    if (minDist <= 60) {
+                        return { ...nearestInfo, lat, lon, source: 'network' };
+                    }
+                }
+            }
+        }
+    } catch (e) {
+        console.warn('Secondary network geolocation failed:', e);
+    }
+
+    return null;
+}
+
+function finalizeDetectedLocation(btn, locObj, { isNetworkFallback = false, accuracy = 0 } = {}) {
+    appState.location = {
+        name: locObj.upazila || locObj.name,
+        division: locObj.division || '',
+        district: locObj.district || '',
+        upazila: locObj.upazila || '',
+        area: locObj.area || '',
+        lat: locObj.lat,
+        lon: locObj.lon
+    };
+
+    const mainBtn = btn.querySelector('.btn-main');
+    const subBtn = btn.querySelector('.btn-sub');
+    if (mainBtn) mainBtn.textContent = `✅ ${appState.location.upazila}, ${appState.location.district}`;
+    btn.style.opacity = '1';
+
+    if (isNetworkFallback) {
+        if (subBtn) subBtn.textContent = `📍 ${appState.location.upazila}, ${appState.location.district} (অটো নেটওয়ার্ক লোকেশন)`;
+        btn.disabled = false;
+        setTimeout(() => saveAndStart(), 900);
+        return;
+    }
+
+    if (subBtn) subBtn.textContent = 'এলাকার নাম খোঁজা হচ্ছে...';
+    reverseGeocode(locObj.lat, locObj.lon).then(areaName => {
+        const cleanArea = areaName ? areaName.trim() : '';
+        const isEnglishOnly = /^[A-Za-z0-9\s,.-]+$/.test(cleanArea);
+        const isRedundant = !cleanArea ||
+            isEnglishOnly ||
+            cleanArea === appState.location.upazila ||
+            cleanArea === appState.location.district ||
+            cleanArea === appState.location.division ||
+            cleanArea.includes('District') ||
+            cleanArea.includes('Division');
+
+        if (!isRedundant) {
+            appState.location.area = cleanArea;
+            if (subBtn) subBtn.textContent = `📍 ${cleanArea}, ${appState.location.upazila}, ${appState.location.district}`;
+        } else if (subBtn) {
+            subBtn.textContent = `📍 ${appState.location.upazila}, ${appState.location.district} (নির্ভুলতা ~${toBanglaNumber(Math.round(accuracy))} মি.)`;
+        }
+        btn.disabled = false;
+        setTimeout(() => saveAndStart(), 900);
+    });
+}
+
+function runNetworkLocationFallback(btn, reasonSubtext) {
+    const mainBtn = btn.querySelector('.btn-main');
+    const subBtn = btn.querySelector('.btn-sub');
+    if (mainBtn) mainBtn.textContent = 'লোকেশন শনাক্ত হচ্ছে...';
+    if (subBtn) subBtn.textContent = reasonSubtext || 'নেটওয়ার্ক থেকে আপনার উপজেলা খোঁজা হচ্ছে...';
+
+    return detectBangladeshNetworkLocation().then(netLoc => {
+        if (netLoc) {
+            finalizeDetectedLocation(btn, netLoc, { isNetworkFallback: true });
+            return true;
+        }
+        if (mainBtn) mainBtn.textContent = '⚠️ স্বয়ংক্রিয় লোকেশন পাওয়া যায়নি';
+        if (subBtn) subBtn.textContent = 'নিচে থেকে আপনার বিভাগ, জেলা ও উপজেলা বাছুন';
+        btn.style.opacity = '1';
+        btn.disabled = false;
+        const divSel = document.getElementById('division-select');
+        if (divSel && divSel.focus) divSel.focus();
+        return false;
+    });
+}
+
 function getGPSLocation() {
     const btn = document.getElementById('btn-gps');
     if (!btn) return;
     btn.querySelector('.btn-main').textContent = 'খোঁজা হচ্ছে...';
+    btn.querySelector('.btn-sub').textContent = 'GPS ও নেটওয়ার্ক লোকেশন যাচাই হচ্ছে...';
     btn.style.opacity = '0.7';
     btn.disabled = true;
 
     if (!navigator.geolocation) {
-        btn.querySelector('.btn-main').textContent = 'GPS সাপোর্ট নেই';
-        btn.querySelector('.btn-sub').textContent = 'নিচ থেকে ম্যানুয়ালি বাছুন';
-        btn.style.opacity = '1';
-        btn.disabled = false;
+        runNetworkLocationFallback(btn, 'GPS সাপোর্ট নেই — নেটওয়ার্ক থেকে উপজেলা খোঁজা হচ্ছে...');
         return;
     }
 
@@ -1004,87 +1156,25 @@ function getGPSLocation() {
             const userLon = pos.coords.longitude;
             const accuracy = pos.coords.accuracy;
 
-            let minDist = Infinity;
-            let nearestInfo = { name: 'আপনার অবস্থান', division: '', district: '', upazila: '', area: '' };
+            const { nearestInfo, minDist } = findNearestBangladeshUpazila(userLat, userLon);
 
-            if (typeof BD_DIVISIONS !== 'undefined') {
-                Object.entries(BD_DIVISIONS).forEach(([divName, divData]) => {
-                    Object.entries(divData.districts).forEach(([distName, distData]) => {
-                        if (distData.upazilas) {
-                            Object.entries(distData.upazilas).forEach(([upName, upCoords]) => {
-                                const d = haversineDistance(userLat, userLon, upCoords.lat, upCoords.lon);
-                                if (d < minDist) {
-                                    minDist = d;
-                                    nearestInfo = {
-                                        name: upName,
-                                        division: divName,
-                                        district: distName,
-                                        upazila: upName,
-                                        area: '',
-                                        lat: upCoords.lat,
-                                        lon: upCoords.lon
-                                    };
-                                }
-                            });
-                        }
-                    });
-                });
-            }
-
-            // বাংলাদেশের বাইরে (> ৬০ কি.মি. দূরে — যেমন পিসিতে GPS চিপ না থাকায়
-            // Wi-Fi রাউটারের চায়না ফ্যাক্টরি MAC বা VPN থেকে বিদেশি শহর এলে)
-            // কখনোই নীরবে বিদেশের আবহাওয়া দেখানো যাবে না!
-            const isInsideBangladesh = minDist <= 60;
-            if (!isInsideBangladesh) {
-                btn.querySelector('.btn-main').textContent = '⚠️ ব্রাউজার ভুল লোকেশন দিয়েছে';
-                btn.querySelector('.btn-sub').textContent = 'যাচাই হচ্ছে...';
-                btn.style.opacity = '1';
-                reverseGeocode(userLat, userLon).then(foreignName => {
-                    const placeTag = foreignName ? ` (${foreignName})` : '';
-                    btn.querySelector('.btn-main').textContent = `⚠️ ভুল লোকেশন${placeTag} — বাংলাদেশের বাইরে`;
-                    btn.querySelector('.btn-sub').textContent = 'পিসিতে GPS চিপ না থাকায় Wi-Fi/ব্রাউজার ভুল অবস্থান দিয়েছে। নিচে থেকে বিভাগ, জেলা ও উপজেলা বাছুন';
-                    btn.disabled = false;
-                    const divSel = document.getElementById('division-select');
-                    if (divSel && divSel.focus) divSel.focus();
+            // বাংলাদেশের ভেতরে (<= ৬০ কি.মি.) হলে সরাসরি আসল GPS কোঅর্ডিনেট ব্যবহার
+            if (minDist <= 60) {
+                finalizeDetectedLocation(btn, { ...nearestInfo, lat: userLat, lon: userLon }, {
+                    isNetworkFallback: false,
+                    accuracy
                 });
                 return;
             }
 
-            appState.location = { ...nearestInfo, lat: userLat, lon: userLon };
-
-            btn.querySelector('.btn-main').textContent = `✅ ${nearestInfo.upazila}, ${nearestInfo.district}`;
-            btn.querySelector('.btn-sub').textContent = 'এলাকার নাম খোঁজা হচ্ছে...';
-            btn.style.opacity = '1';
-
-            reverseGeocode(userLat, userLon).then(areaName => {
-                const cleanArea = areaName ? areaName.trim() : '';
-                const isEnglishOnly = /^[A-Za-z0-9\s,.-]+$/.test(cleanArea);
-                const isRedundant = !cleanArea ||
-                    isEnglishOnly ||
-                    cleanArea === nearestInfo.upazila ||
-                    cleanArea === nearestInfo.district ||
-                    cleanArea === nearestInfo.division ||
-                    cleanArea.includes('District') ||
-                    cleanArea.includes('Division');
-
-                if (!isRedundant) {
-                    appState.location.area = cleanArea;
-                    btn.querySelector('.btn-sub').textContent = `📍 ${cleanArea}, ${nearestInfo.upazila}, ${nearestInfo.district}`;
-                } else {
-                    btn.querySelector('.btn-sub').textContent = `📍 ${nearestInfo.upazila}, ${nearestInfo.district} (নির্ভুলতা ~${toBanglaNumber(Math.round(accuracy))} মি.)`;
-                }
-                btn.disabled = false;
-                setTimeout(() => saveAndStart(), 1000);
-            });
+            // Windows Wi-Fi রাউটার বা ব্রাউজার বিদেশি লোকেশন (যেমন চীন) দিলে স্বয়ংক্রিয়ভাবে বাংলাদেশ নেটওয়ার্ক লোকেশনে সুইচ!
+            runNetworkLocationFallback(btn, 'সঠিক বাংলাদেশি এলাকা যাচাই হচ্ছে...');
         },
         (err) => {
-            console.error('GPS Error:', err);
-            btn.querySelector('.btn-main').textContent = 'GPS ব্যর্থ হয়েছে';
-            btn.querySelector('.btn-sub').textContent = err.code === 1 ? 'লোকেশন পারমিশন দিন' : 'নিচ থেকে ম্যানুয়ালি বাছুন';
-            btn.style.opacity = '1';
-            btn.disabled = false;
+            console.warn('Browser GPS error, switching to Bangladesh network location:', err);
+            runNetworkLocationFallback(btn, 'নেটওয়ার্ক থেকে আপনার উপজেলা খোঁজা হচ্ছে...');
         },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
     );
 }
 

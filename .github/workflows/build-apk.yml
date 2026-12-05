@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.5.0"
+  APP_VERSION: "2.5.1"
 
 jobs:
   build-apk:
@@ -1135,18 +1135,19 @@ jobs:
           fi
           echo "✅ Signed Release APK built successfully"
 
-      - name: Copy & Verify APK Artifact
+      - name: Copy & Verify Versioned APK Artifact
         run: |
           set -euo pipefail
           mkdir -p output
-          cp android/app/build/outputs/apk/release/app-release.apk output/Jhori-Alert.apk
-          ls -lh output/Jhori-Alert.apk
+          APK_NAME="Jhori-Alert-v${APP_VERSION}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "output/${APK_NAME}"
+          ls -lh "output/${APK_NAME}"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Jhori-Alert-Android-APK
-          path: output/Jhori-Alert.apk
+          name: Jhori-Alert-v${{ env.APP_VERSION }}-Android-APK
+          path: output/Jhori-Alert-v*.apk
           retention-days: 30
 
       - name: Publish to Public Release Repository (Jhori-Alert-App)
@@ -1156,8 +1157,9 @@ jobs:
           const fs = require('fs');
           const token = process.env.PUBLIC_TOKEN;
           const repo = 'JahidGittu/Jhori-Alert-App';
-          const apkPath = 'output/Jhori-Alert.apk';
-          const appVersion = process.env.APP_VERSION || '2.5.0';
+          const appVersion = process.env.APP_VERSION || '2.5.1';
+          const apkFileName = `Jhori-Alert-v${appVersion}.apk`;
+          const apkPath = `output/${apkFileName}`;
           const runNum = process.env.RUN_NUMBER || '1';
           const commitSha = process.env.COMMIT_SHA ? process.env.COMMIT_SHA.substring(0, 7) : 'main';
 
@@ -1184,19 +1186,20 @@ jobs:
               `## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v${appVersion} - অফিশিয়াল রিলিজ (Build #${runNum})`,
               '',
               '✅ **সরাসরি APK ডাউনলোড:**',
-              'নিচের **`Jhori-Alert.apk`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!',
+              `নিচের **\`${apkFileName}\`** লিংকে ক্লিক করে সরাসরি ডাউনলোড ও ইনস্টল করুন!`,
               '',
               '---',
               `### 🌟 v${appVersion} এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:`,
+              '- 📍 **হাইব্রিড স্মার্ট অটো-লোকেশন:** GPS + বাংলাদেশ নেটওয়ার্ক ফলব্যাক — ফোন ও ল্যাপটপ উভয়েই স্বয়ংক্রিয়ভাবে সঠিক উপজেলা ও জেলা শনাক্ত',
               '- 🎯 **একক কেন্দ্রীয় মেটিওরোলজি ইঞ্জিন:** হিরো কার্ড, রেইন মিটার, আওয়ারলি, ২৪ ঘণ্টার টাইমলাইন, ৪-স্লট কার্ড ও এলার্ট ব্যানারে ১০০% সামঞ্জস্যপূর্ণ তথ্য',
+              '- 🔊 **৩-স্তরের গ্যারান্টিড বাংলা ভয়েস এলার্ট:** Google TTS → Android Native TextToSpeech → সিস্টেম রিংটোন ফলব্যাক (কোনো এলার্ট আর নীরবে মিস হবে না)',
               '- ⏱️ **১৫-মিনিট প্রিসিশন ও Doze-সেফ ব্যাকগ্রাউন্ড এলার্ট:** মধ্যরাত (১০:৩০–১২:০০) সহ ২৪/৭ নিরবচ্ছিন্ন ১৫/৩০/৬০ মিনিটের আগাম সতর্কতা',
-              '- 🌅 **আসল সূর্যোদয় ও সূর্যাস্ত ভিত্তিক দিন/রাত:** Open-Meteo `is_day` এবং `Asia/Dhaka` টাইমজোন-নিরপেক্ষ নির্ভুল সময় হিসাব',
-              '- 🔊 **পরিশুদ্ধ বাংলা ভয়েস বুলেটিন:** সঠিক দশমিক উচ্চারণ, WebView-সেফ ফলব্যাক ও পার্সিস্টেন্ট অডিও সেটিংস',
-              '- 🛡️ **নিরাপদ অফলাইন ক্যাশ ও নির্ভরযোগ্য ইন-অ্যাপ আপডেট চেকার**',
+              '- 📦 **প্রফেশনাল ভার্সনড APK রিলিজ ও নির্ভরযোগ্য অটো-আপডেট চেকার**',
               '',
               '---',
               '### 📦 বিল্ড তথ্য:',
               `- 🚀 **ভার্সন:** v${appVersion} (Build #${runNum})`,
+              `- 📁 **ফাইল:** \`${apkFileName}\``,
               `- 📦 **কমিট:** ${commitSha}`,
               '- 📱 **অ্যাপ্লিকেশন আইডি:** com.jahidgittu.jhorialert'
             ].join('\n');
@@ -1228,9 +1231,10 @@ jobs:
               });
             }
 
+            // Delete all previous .apk assets so only the clean versioned APK remains
             if (release.assets && release.assets.length > 0) {
               for (const asset of release.assets) {
-                if (asset.name === 'Jhori-Alert.apk') {
+                if (asset.name && asset.name.endsWith('.apk')) {
                   await fetch('https://api.github.com/repos/' + repo + '/releases/assets/' + asset.id, {
                     method: 'DELETE',
                     headers
@@ -1239,7 +1243,7 @@ jobs:
               }
             }
 
-            const uploadUrl = release.upload_url.split('{')[0] + '?name=Jhori-Alert.apk';
+            const uploadUrl = release.upload_url.split('{')[0] + '?name=' + encodeURIComponent(apkFileName);
             const fileData = fs.readFileSync(apkPath);
             const uploadRes = await fetch(uploadUrl, {
               method: 'POST',
@@ -1253,7 +1257,7 @@ jobs:
             });
 
             if (uploadRes.ok) {
-              console.log('🎉 Jhori-Alert.apk published successfully to public repository!');
+              console.log(`🎉 ${apkFileName} published successfully to public repository!`);
             } else {
               console.error('Upload failed:', uploadRes.status, await uploadRes.text());
             }
@@ -1269,21 +1273,51 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           COMMIT_SHA: ${{ github.sha }}
 
+      - name: Clean Previous APK Assets in Private Release
+        continue-on-error: true
+        run: |
+          node << 'NODEEOF'
+          const token = process.env.GITHUB_TOKEN;
+          const repo = process.env.GITHUB_REPOSITORY;
+          if (!token || !repo) process.exit(0);
+          const headers = {
+            'Authorization': 'token ' + token,
+            'User-Agent': 'Jhori-Alert-Cleaner',
+            'Accept': 'application/vnd.github.v3+json'
+          };
+          (async () => {
+            const res = await fetch(`https://api.github.com/repos/${repo}/releases/tags/latest`, { headers });
+            if (!res.ok) return;
+            const release = await res.json();
+            for (const asset of (release.assets || [])) {
+              if (asset.name && asset.name.endsWith('.apk')) {
+                await fetch(`https://api.github.com/repos/${repo}/releases/assets/${asset.id}`, {
+                  method: 'DELETE',
+                  headers
+                });
+              }
+            }
+            console.log('✅ Cleaned old APK assets from private latest release');
+          })().catch(e => console.warn('Cleanup skipped:', e.message));
+          NODEEOF
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Publish Direct APK to Private Repository Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: "ঝড়ি এলার্ট (Jhori Alert) v2.5.0 - Build #${{ github.run_number }}"
+          name: "ঝড়ি এলার্ট (Jhori Alert) v${{ env.APP_VERSION }} - Build #${{ github.run_number }}"
           body: |
-            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v2.5.0 - সর্বশেষ APK (Build #${{ github.run_number }})
+            ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v${{ env.APP_VERSION }} - সর্বশেষ APK (Build #${{ github.run_number }})
 
-            ### 🌟 v2.5.0 এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:
+            ### 🌟 v${{ env.APP_VERSION }} এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:
+            - 📍 **হাইব্রিড স্মার্ট অটো-লোকেশন:** GPS + বাংলাদেশ নেটওয়ার্ক ফলব্যাক — ফোন ও ল্যাপটপ উভয়েই স্বয়ংক্রিয়ভাবে সঠিক উপজেলা ও জেলা শনাক্ত
             - 🎯 **একক কেন্দ্রীয় মেটিওরোলজি ইঞ্জিন:** হিরো কার্ড, রেইন মিটার, আওয়ারলি, ২৪ ঘণ্টার টাইমলাইন, ৪-স্লট কার্ড ও এলার্ট ব্যানারে ১০০% সামঞ্জস্যপূর্ণ তথ্য
+            - 🔊 **৩-স্তরের গ্যারান্টিড বাংলা ভয়েস এলার্ট:** Google TTS → Android Native TextToSpeech → সিস্টেম রিংটোন ফলব্যাক
             - ⏱️ **১৫-মিনিট প্রিসিশন ও Doze-সেফ ব্যাকগ্রাউন্ড এলার্ট:** মধ্যরাত (১০:৩০–১২:০০) সহ ২৪/৭ নিরবচ্ছিন্ন ১৫/৩০/৬০ মিনিটের আগাম সতর্কতা
-            - 🌅 **আসল সূর্যোদয় ও সূর্যাস্ত ভিত্তিক দিন/রাত:** Open-Meteo `is_day` এবং `Asia/Dhaka` টাইমজোন-নিরপেক্ষ নির্ভুল সময় হিসাব
-            - 🔊 **পরিশুদ্ধ বাংলা ভয়েস বুলেটিন:** সঠিক দশমিক উচ্চারণ, WebView-সেফ ফলব্যাক ও পার্সিস্টেন্ট অডিও সেটিংস
-            - 🛡️ **নিরাপদ অফলাইন ক্যাশ ও নির্ভরযোগ্য ইন-অ্যাপ আপডেট চেকার**
-          files: output/Jhori-Alert.apk
+            - 📦 **প্রফেশনাল ভার্সনড APK (`Jhori-Alert-v${{ env.APP_VERSION }}.apk`) ও নির্ভরযোগ্য অটো-আপডেট**
+          files: output/Jhori-Alert-v*.apk
           draft: false
           prerelease: false
           make_latest: true
