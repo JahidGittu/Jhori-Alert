@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.6.2"
+  APP_VERSION: "2.6.3"
 
 jobs:
   build-apk:
@@ -78,7 +78,8 @@ jobs:
             @capacitor/core@7.6.11 \
             @capacitor/cli@7.6.11 \
             @capacitor/android@7.6.11 \
-            @capacitor/preferences@7.0.4
+            @capacitor/preferences@7.0.4 \
+            @capacitor/geolocation@7.1.8
 
           # Create clean Capacitor config (no unused plugins or placeholder icons)
           cat > capacitor.config.json << 'CAPCONFIG'
@@ -1148,20 +1149,26 @@ jobs:
           JAVAEOF
 
           # ============================================
-          # 3. MainActivity.java
+          # 4. MainActivity.java
           #    Single combined permission request (no Android 13+ race),
-          #    version-gated WebView cache clear (preserves offline cache)
+          #    version-gated WebView cache clear, WebView geolocation enable,
+          #    and native Android LocationManager JS bridge (JhoriNativeLocation)
           # ============================================
           cat > "$JAVA_DIR/MainActivity.java" << 'JAVAEOF'
           package com.jahidgittu.jhorialert;
 
           import android.Manifest;
+          import android.annotation.SuppressLint;
+          import android.content.Context;
           import android.content.SharedPreferences;
           import android.content.pm.PackageInfo;
           import android.content.pm.PackageManager;
+          import android.location.Location;
+          import android.location.LocationManager;
           import android.os.Build;
           import android.os.Bundle;
           import android.util.Log;
+          import android.webkit.JavascriptInterface;
 
           import androidx.core.app.ActivityCompat;
           import androidx.core.content.ContextCompat;
@@ -1170,6 +1177,7 @@ jobs:
 
           import java.util.ArrayList;
           import java.util.List;
+          import java.util.Locale;
 
           public class MainActivity extends BridgeActivity {
               private static final int COMBINED_PERMISSION_CODE = 1001;
@@ -1178,10 +1186,15 @@ jobs:
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
 
-                  // Allow automatic voice alert playback inside Android WebView without requiring a fresh tap
+                  // Enable WebView media autoplay + geolocation + native hardware GPS status bridge
                   try {
                       if (this.bridge != null && this.bridge.getWebView() != null) {
                           this.bridge.getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);
+                          this.bridge.getWebView().getSettings().setGeolocationEnabled(true);
+                          this.bridge.getWebView().addJavascriptInterface(
+                              new NativeLocationBridge(this.getApplicationContext()),
+                              "JhoriNativeLocation"
+                          );
                       }
                   } catch (Exception ignored) {}
 
@@ -1223,6 +1236,79 @@ jobs:
 
                   WeatherCheckReceiver.scheduleAlarm(this);
                   Log.d("JhoriWeather", "App started - Doze-safe weather alarm activated");
+              }
+
+              private static class NativeLocationBridge {
+                  private final Context appContext;
+
+                  NativeLocationBridge(Context ctx) {
+                      this.appContext = ctx;
+                  }
+
+                  @JavascriptInterface
+                  public boolean isLocationEnabled() {
+                      try {
+                          LocationManager lm = (LocationManager) appContext.getSystemService(Context.LOCATION_SERVICE);
+                          if (lm == null) return false;
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                              return lm.isLocationEnabled();
+                          }
+                          return lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                              || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+                      } catch (Exception e) {
+                          return true;
+                      }
+                  }
+
+                  @JavascriptInterface
+                  @SuppressLint("MissingPermission")
+                  public String getLastKnownLocationJson() {
+                      try {
+                          boolean hasFine = ContextCompat.checkSelfPermission(
+                              appContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                          boolean hasCoarse = ContextCompat.checkSelfPermission(
+                              appContext, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                          if (!hasFine && !hasCoarse) return "";
+
+                          LocationManager lm = (LocationManager) appContext.getSystemService(Context.LOCATION_SERVICE);
+                          if (lm == null) return "";
+
+                          List<String> providers = new ArrayList<>();
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                              providers.add(LocationManager.FUSED_PROVIDER);
+                          }
+                          providers.add(LocationManager.GPS_PROVIDER);
+                          providers.add(LocationManager.NETWORK_PROVIDER);
+
+                          Location best = null;
+                          long nowMs = System.currentTimeMillis();
+                          for (String provider : providers) {
+                              try {
+                                  if (!lm.isProviderEnabled(provider)) continue;
+                                  Location loc = lm.getLastKnownLocation(provider);
+                                  if (loc == null) continue;
+                                  // Accept only fresh (<10 min) and accurate (<=2500m) hardware fixes
+                                  long ageMs = Math.abs(nowMs - loc.getTime());
+                                  if (ageMs > 10L * 60L * 1000L) continue;
+                                  if (loc.hasAccuracy() && loc.getAccuracy() > 2500f) continue;
+                                  if (best == null || loc.getAccuracy() < best.getAccuracy()) {
+                                      best = loc;
+                                  }
+                              } catch (Exception ignored) {}
+                          }
+
+                          if (best == null) return "";
+                          return String.format(
+                              Locale.US,
+                              "{\"lat\":%.6f,\"lon\":%.6f,\"accuracy\":%.1f}",
+                              best.getLatitude(),
+                              best.getLongitude(),
+                              best.hasAccuracy() ? best.getAccuracy() : 50.0f
+                          );
+                      } catch (Exception e) {
+                          return "";
+                      }
+                  }
               }
           }
           JAVAEOF
@@ -1375,7 +1461,7 @@ jobs:
           const storePassword = process.env.KEYSTORE_STORE_PASSWORD || 'jhorialert2026';
           const keyAlias = process.env.KEYSTORE_KEY_ALIAS || 'jhorialert';
           const keyPassword = process.env.KEYSTORE_KEY_PASSWORD || 'jhorialert2026';
-          const appVersion = process.env.APP_VERSION || '2.6.2';
+          const appVersion = process.env.APP_VERSION || '2.6.3';
           const runNumber = process.env.RUN_NUMBER || '1';
 
           const escapeGroovy = (v) => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -1469,7 +1555,7 @@ jobs:
           const fs = require('fs');
           const token = process.env.PUBLIC_TOKEN;
           const repo = 'JahidGittu/Jhori-Alert-App';
-          const appVersion = process.env.APP_VERSION || '2.6.2';
+          const appVersion = process.env.APP_VERSION || '2.6.3';
           const apkFileName = `Jhori-Alert-v${appVersion}.apk`;
           const apkPath = `output/${apkFileName}`;
           const runNum = process.env.RUN_NUMBER || '1';
@@ -1502,6 +1588,7 @@ jobs:
               '',
               '---',
               `### 🌟 v${appVersion} সর্ব-ঋতু এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:`,
+              '- 📍 **নেটিভ Google Fused GPS (`@capacitor/geolocation`):** Vivo/Samsung/Xiaomi ফোনে সরাসরি আসল স্যাটেলাইট ও সেল-টাওয়ার GPS লক (মোবাইল সিমের ভুল আইপি লোকেশন ফলব্যাক স্থায়ীভাবে বন্ধ)',
               '- 🌪️ **৬-ঋতু ও সর্ব-দুর্যোগ সুরক্ষা:** ঘূর্ণিঝড়/কালবৈশাখীর তীব্র দমকা হাওয়া (`wind_gusts_10m`), তীব্র তাপপ্রবাহ (অনুভূত তাপমাত্রা সহ), শৈত্যপ্রবাহ ও ঘন কুয়াশা সতর্কতা',
               '- ⚡ **উচ্চ-অগ্রাধিকার বজ্রঝড় ও শিলাবৃষ্টি এলার্ট:** চলমান সাধারণ বৃষ্টি কখনোই আসন্ন বজ্রঝড়/শিলাবৃষ্টি বা `hourly` বজ্র-সেলকে ঢেকে রাখবে না',
               '- 🌅 **জ্যোতির্বৈজ্ঞানিক সূর্যোদয়/সূর্যাস্ত ও Hero-Hourly ১০০% সিঙ্ক:** গ্রীষ্ম ও শীতে সকাল-সন্ধ্যায় আইকন ও বর্ণনায় কোনো অমিল নেই',
@@ -1624,6 +1711,7 @@ jobs:
             ## 🌧️ ঝড়ি এলার্ট (Jhori Alert) v${{ env.APP_VERSION }} - সর্ব-ঋতু এন্টারপ্রাইজ APK (Build #${{ github.run_number }})
 
             ### 🌟 v${{ env.APP_VERSION }} সর্ব-ঋতু এন্টারপ্রাইজ আপডেটের মূল উন্নতিসমূহ:
+            - 📍 **নেটিভ Google Fused GPS (`@capacitor/geolocation`):** Vivo/Samsung/Xiaomi ফোনে সরাসরি আসল স্যাটেলাইট ও সেল-টাওয়ার GPS লক (মোবাইল সিমের ভুল আইপি ফলব্যাক স্থায়ীভাবে বন্ধ)
             - 🌪️ **৬-ঋতু ও সর্ব-দুর্যোগ সুরক্ষা:** ঘূর্ণিঝড়/কালবৈশাখীর তীব্র দমকা হাওয়া (`wind_gusts_10m`), তীব্র তাপপ্রবাহ (অনুভূত তাপমাত্রা সহ), শৈত্যপ্রবাহ ও ঘন কুয়াশা সতর্কতা
             - ⚡ **উচ্চ-অগ্রাধিকার বজ্রঝড় ও শিলাবৃষ্টি এলার্ট:** চলমান সাধারণ বৃষ্টি কখনোই আসন্ন বজ্রঝড়/শিলাবৃষ্টি বা `hourly` বজ্র-সেলকে ঢেকে রাখবে না
             - 🌅 **জ্যোতির্বৈজ্ঞানিক সূর্যোদয়/সূর্যাস্ত ও Hero-Hourly ১০০% সিঙ্ক:** গ্রীষ্ম ও শীতে সকাল-সন্ধ্যায় আইকন ও বর্ণনায় কোনো অমিল নেই

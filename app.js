@@ -1,10 +1,10 @@
 // ============================================
-// ঝড়ি এলার্ট (Jhori Alert) v2.6.2
-// এন্টারপ্রাইজ সর্ব-ঋতু ইউনিফাইড ওয়েদার ইঞ্জিন ও প্রাকৃতিক বাংলা ভয়েস
+// ঝড়ি এলার্ট (Jhori Alert) v2.6.3
+// এন্টারপ্রাইজ সর্ব-ঋতু ইউনিফাইড ওয়েদার ইঞ্জিন, নেটিভ GPS ও প্রাকৃতিক বাংলা ভয়েস
 // ============================================
 
 // CI বিল্ডের সময় ইনজেক্ট করা মেটাডেটা
-const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.6.2';
+const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.6.3';
 const APP_BUILD_ID = '__BUILD_ID__';
 const APP_COMMIT_SHA = '__COMMIT_SHA__';
 
@@ -1371,28 +1371,119 @@ function runNetworkLocationFallback(btn, reasonSubtext) {
     });
 }
 
-function getGPSLocation() {
+function showLocationError(btn, mainText, subText) {
+    const mainBtn = btn.querySelector('.btn-main');
+    const subBtn = btn.querySelector('.btn-sub');
+    if (mainBtn) mainBtn.textContent = mainText;
+    if (subBtn) subBtn.textContent = subText;
+    btn.style.opacity = '1';
+    btn.disabled = false;
+    const divSel = document.getElementById('division-select');
+    if (divSel && divSel.focus) divSel.focus();
+}
+
+function getWebGeolocationPromise(options) {
+    return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+            reject(new Error('NO_GEOLOCATION'));
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(resolve, reject, options);
+    });
+}
+
+async function getNativeAndroidLocation() {
+    // ১. অফিসিয়াল Capacitor Geolocation প্লাগইন (Google Play Services FusedLocationProviderClient)
+    const geoPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Geolocation;
+    if (geoPlugin) {
+        try {
+            let perm = await geoPlugin.checkPermissions();
+            if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
+                perm = await geoPlugin.requestPermissions();
+            }
+            if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
+                const deniedErr = new Error('PERMISSION_DENIED');
+                deniedErr.code = 1;
+                throw deniedErr;
+            }
+            try {
+                return await geoPlugin.getCurrentPosition({
+                    enableHighAccuracy: true,
+                    timeout: 15000,
+                    maximumAge: 15000
+                });
+            } catch (highAccErr) {
+                // ঘরের ভেতর স্যাটেলাইট সিগন্যাল না পেলে Google Fused Cell+Wi-Fi (~30–150 মি. নির্ভুলতা) চেষ্টা
+                return await geoPlugin.getCurrentPosition({
+                    enableHighAccuracy: false,
+                    timeout: 10000,
+                    maximumAge: 30000
+                });
+            }
+        } catch (pluginErr) {
+            if (pluginErr && pluginErr.code === 1) throw pluginErr;
+            console.warn('Capacitor Geolocation failed, trying native LocationManager bridge:', pluginErr);
+        }
+    }
+
+    // ২. নেটিভ Android LocationManager হার্ডওয়্যার ব্রিজ (GMS-বিহীন ফোনের জন্য)
+    if (window.JhoriNativeLocation && typeof window.JhoriNativeLocation.getLastKnownLocationJson === 'function') {
+        try {
+            const raw = window.JhoriNativeLocation.getLastKnownLocationJson();
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (typeof parsed.lat === 'number' && typeof parsed.lon === 'number') {
+                    return { coords: { latitude: parsed.lat, longitude: parsed.lon, accuracy: parsed.accuracy || 50 } };
+                }
+            }
+        } catch (e) {}
+    }
+
+    // ৩. WebView navigator.geolocation ফলব্যাক (হাই অ্যাকুরেসি -> নেটওয়ার্ক অ্যাকুরেসি)
+    try {
+        return await getWebGeolocationPromise({ enableHighAccuracy: true, timeout: 15000, maximumAge: 15000 });
+    } catch (e1) {
+        if (e1 && e1.code === 1) throw e1;
+        return await getWebGeolocationPromise({ enableHighAccuracy: false, timeout: 10000, maximumAge: 30000 });
+    }
+}
+
+async function getGPSLocation() {
     const btn = document.getElementById('btn-gps');
     if (!btn) return;
-    btn.querySelector('.btn-main').textContent = 'খোঁজা হচ্ছে...';
-    btn.querySelector('.btn-sub').textContent = 'GPS ও নেটওয়ার্ক লোকেশন যাচাই হচ্ছে...';
+    const mainBtn = btn.querySelector('.btn-main');
+    const subBtn = btn.querySelector('.btn-sub');
+    if (mainBtn) mainBtn.textContent = 'খোঁজা হচ্ছে...';
+    if (subBtn) subBtn.textContent = 'আসল GPS লোকেশন শনাক্ত হচ্ছে...';
     btn.style.opacity = '0.7';
     btn.disabled = true;
 
-    if (!navigator.geolocation) {
-        runNetworkLocationFallback(btn, 'GPS সাপোর্ট নেই — নেটওয়ার্ক থেকে উপজেলা খোঁজা হচ্ছে...');
-        return;
+    const nativeAndroid = isNativeApp();
+    const isMobileWeb = !nativeAndroid && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+
+    // ১. Android APK: প্রথমেই চেক করা ফোনের Location/GPS সুইচ চালু আছে কিনা!
+    if (nativeAndroid && window.JhoriNativeLocation && typeof window.JhoriNativeLocation.isLocationEnabled === 'function') {
+        try {
+            if (!window.JhoriNativeLocation.isLocationEnabled()) {
+                showLocationError(
+                    btn,
+                    '📍 ফোনের Location (GPS) বন্ধ আছে',
+                    'উপরের কুইক সেটিংস থেকে Location চালু করে আবার চাপুন, অথবা নিচ থেকে বাছুন'
+                );
+                return;
+            }
+        } catch (e) {}
     }
 
-    navigator.geolocation.getCurrentPosition(
-        (pos) => {
+    // ২. নেটিভ Android APK পাথ — কখনোই 4G সিমের ভুল IP (যেমন রায়পুর -> লাকসাম) দিয়ে লোকেশন বসাবে না!
+    if (nativeAndroid) {
+        try {
+            const pos = await getNativeAndroidLocation();
             const userLat = pos.coords.latitude;
             const userLon = pos.coords.longitude;
-            const accuracy = pos.coords.accuracy;
+            const accuracy = pos.coords.accuracy || 25;
 
             const { nearestInfo, minDist } = findNearestBangladeshUpazila(userLat, userLon);
-
-            // বাংলাদেশের ভেতরে (<= ৬০ কি.মি.) হলে সরাসরি আসল GPS কোঅর্ডিনেট ব্যবহার
             if (minDist <= 60) {
                 finalizeDetectedLocation(btn, { ...nearestInfo, lat: userLat, lon: userLon }, {
                     isNetworkFallback: false,
@@ -1400,16 +1491,82 @@ function getGPSLocation() {
                 });
                 return;
             }
+            showLocationError(
+                btn,
+                '⚠️ বাংলাদেশের বাইরে অবস্থান শনাক্ত হয়েছে',
+                'সঠিক লোকেশন পেতে নিচ থেকে আপনার বিভাগ, জেলা ও উপজেলা বাছুন'
+            );
+        } catch (err) {
+            console.warn('Native Android GPS error:', err);
+            const isDenied = err && (err.code === 1 || String(err.message || '').includes('DENIED') || String(err.message || '').toLowerCase().includes('denied'));
+            if (isDenied) {
+                showLocationError(
+                    btn,
+                    '🔒 লোকেশন পারমিশন দেওয়া হয়নি',
+                    'ফোনের Settings → Apps → ঝড়ি এলার্ট → Location চালু করুন, অথবা নিচ থেকে বাছুন'
+                );
+            } else {
+                showLocationError(
+                    btn,
+                    '📡 GPS সিগন্যাল পাওয়া যায়নি',
+                    'ফোনের Location চালু করে খোলা জায়গায় আবার চাপুন, অথবা নিচ থেকে উপজেলা বাছুন'
+                );
+            }
+        }
+        return;
+    }
 
-            // Windows Wi-Fi রাউটার বা ব্রাউজার বিদেশি লোকেশন (যেমন চীন) দিলে স্বয়ংক্রিয়ভাবে বাংলাদেশ নেটওয়ার্ক লোকেশনে সুইচ!
+    // ৩. ওয়েব / ব্রাউজার পাথ (মোবাইল ব্রাউজারে আসল GPS অগ্রাধিকার; ডেস্কটপ/ল্যাপটপে বিদেশি BSSID হলে BD নেটওয়ার্ক ফলব্যাক)
+    if (!navigator.geolocation) {
+        if (isMobileWeb) {
+            showLocationError(btn, '⚠️ ব্রাউজারে GPS সাপোর্ট নেই', 'নিচ থেকে আপনার বিভাগ, জেলা ও উপজেলা বাছুন');
+        } else {
+            runNetworkLocationFallback(btn, 'GPS সাপোর্ট নেই — নেটওয়ার্ক থেকে উপজেলা খোঁজা হচ্ছে...');
+        }
+        return;
+    }
+
+    try {
+        let pos;
+        try {
+            pos = await getWebGeolocationPromise({ enableHighAccuracy: true, timeout: 15000, maximumAge: 15000 });
+        } catch (e1) {
+            if (e1 && e1.code === 1) throw e1;
+            pos = await getWebGeolocationPromise({ enableHighAccuracy: false, timeout: 10000, maximumAge: 30000 });
+        }
+
+        const userLat = pos.coords.latitude;
+        const userLon = pos.coords.longitude;
+        const accuracy = pos.coords.accuracy || 50;
+        const { nearestInfo, minDist } = findNearestBangladeshUpazila(userLat, userLon);
+
+        if (minDist <= 60) {
+            finalizeDetectedLocation(btn, { ...nearestInfo, lat: userLat, lon: userLon }, {
+                isNetworkFallback: false,
+                accuracy
+            });
+            return;
+        }
+
+        // Windows Wi-Fi রাউটার বিদেশি লোকেশন (যেমন চীন) দিলে ডেস্কটপে বাংলাদেশ নেটওয়ার্ক লোকেশনে সুইচ!
+        if (!isMobileWeb) {
             runNetworkLocationFallback(btn, 'সঠিক বাংলাদেশি এলাকা যাচাই হচ্ছে...');
-        },
-        (err) => {
-            console.warn('Browser GPS error, switching to Bangladesh network location:', err);
+        } else {
+            showLocationError(btn, '⚠️ সঠিক লোকেশন মেলেনি', 'নিচ থেকে আপনার বিভাগ, জেলা ও উপজেলা বাছুন');
+        }
+    } catch (err) {
+        console.warn('Browser GPS error:', err);
+        if (isMobileWeb) {
+            const isDenied = err && err.code === 1;
+            showLocationError(
+                btn,
+                isDenied ? '🔒 ব্রাউজারে লোকেশন ব্লক করা' : '📡 GPS লোকেশন পাওয়া যায়নি',
+                isDenied ? 'ব্রাউজার থেকে Location Allow করুন অথবা নিচ থেকে বাছুন' : 'ফোনের Location চালু করে আবার চেষ্টা করুন, অথবা নিচ থেকে বাছুন'
+            );
+        } else {
             runNetworkLocationFallback(btn, 'নেটওয়ার্ক থেকে আপনার উপজেলা খোঁজা হচ্ছে...');
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
+        }
+    }
 }
 
 function haversineDistance(lat1, lon1, lat2, lon2) {

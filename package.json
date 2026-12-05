@@ -1,6 +1,6 @@
 {
   "name": "jhori-alert",
-  "version": "2.6.2",
+  "version": "2.6.3",
   "description": "ঝড়ি এলার্ট - বৃষ্টির পূর্বাভাস ও সতর্কতা",
   "main": "app.js",
   "scripts": {

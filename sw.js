@@ -1,9 +1,9 @@
 // ============================================
-// ঝড়ি এলার্ট — Service Worker v2.6.2
+// ঝড়ি এলার্ট — Service Worker v2.6.3
 // অফলাইন ক্যাশ + ১৫-মিনিট প্রিসিশন সর্ব-ঋতু ব্যাকগ্রাউন্ড এলার্ট
 // ============================================
 
-const CACHE_NAME = 'jhori-alert-v30';
+const CACHE_NAME = 'jhori-alert-v31';
 const DATA_CACHE_NAME = 'jhori-data-store';
 const LOCATION_CACHE_KEY = 'jhori-location-data';
 const ALERT_CACHE_KEY = 'jhori-alert-state';
@@ -13,9 +13,9 @@ const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
 const ASSETS = [
     './',
     './index.html',
-    './style.css?v=2.6.2',
-    './data.js?v=2.6.2',
-    './app.js?v=2.6.2',
+    './style.css?v=2.6.3',
+    './data.js?v=2.6.3',
+    './app.js?v=2.6.3',
     './manifest.json',
     './icon.jpg',
     'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'
