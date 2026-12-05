@@ -439,8 +439,8 @@ function classifyWeather({
         };
     }
 
-    // ৯. ঘন মেঘলা / মেঘাচ্ছন্ন (WMO 3 বা মেঘ >= ৭৫%)
-    if (cCode === 3 || cCloud >= 75) {
+    // ৯. ঘন মেঘলা / মেঘাচ্ছন্ন (WMO 3, অথবা WMO >= 2 হলে মেঘ >= ৭৫% — WMO 0/1 পাতলা হাই-সিরাস মেঘ কখনোই "মেঘাচ্ছন্ন" নয়!)
+    if (cCode === 3 || (cCode >= 2 && cCloud >= 75)) {
         return {
             tier: 'overcast',
             severity: 0,
@@ -457,8 +457,8 @@ function classifyWeather({
         };
     }
 
-    // ১০. আংশিক মেঘলা (WMO 2 বা মেঘ ৪০%–৭৪%)
-    if (cCode === 2 || cCloud >= 40) {
+    // ১০. আংশিক মেঘলা (WMO 2, অথবা WMO 1-এ ঘন মেঘ >= ৬৫% — WMO 0 স্বচ্ছ আকাশ কখনোই আংশিক মেঘলা নয়)
+    if (cCode === 2 || (cCode === 1 && cCloud >= 65)) {
         return {
             tier: 'partly_cloudy',
             severity: 0,
@@ -475,8 +475,8 @@ function classifyWeather({
         };
     }
 
-    // ১১. প্রায় পরিষ্কার / হালকা মেঘ (WMO 1 বা মেঘ ১৫%–৩৯%)
-    if (cCode === 1 || cCloud >= 15) {
+    // ১১. প্রায় পরিষ্কার / হালকা মেঘ (WMO 1, অথবা WMO 0-এ হালকা উঁচু মেঘ >= ৪৫%)
+    if (cCode === 1 || cCloud >= 45) {
         const mostlyClearDesc = isNight
             ? 'প্রায় পরিষ্কার রাত'
             : (isHighSun ? 'রোদ ও হালকা মেঘ' : 'প্রায় পরিষ্কার আকাশ');
@@ -2378,9 +2378,15 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             ? `${startPrefix}${startStr}`
             : `${startPrefix}${startStr} থেকে ${endPrefix}${endStr} পর্যন্ত`;
 
-        const cloudState = avgCloud < 15
+        const maxSkyCode = Math.max(...seg.codes.filter(c => c <= 3), 0);
+        let cloudState = avgCloud < 15
             ? 'পরিষ্কার'
             : (avgCloud < 40 ? 'প্রায় পরিষ্কার' : (avgCloud < 75 ? 'আংশিক মেঘলা' : 'মেঘাচ্ছন্ন'));
+        if (peakInfo.severity === 0 && maxSkyCode === 0 && avgCloud >= 40) {
+            cloudState = 'প্রায় পরিষ্কার';
+        } else if (peakInfo.severity === 0 && maxSkyCode === 1 && avgCloud >= 75) {
+            cloudState = 'আংশিক মেঘলা';
+        }
 
         const tempRangeStr = minTemp === maxTemp
             ? `${toBanglaNumber(minTemp)}°C`
@@ -2784,6 +2790,7 @@ function sanitizeTextForTTS(text) {
     if (!text) return '';
     return String(text)
         .replace(/<[^>]+>/g, ' ') // HTML ট্যাগ (যেমন <strong>) নিরাপদে সরানো
+        .replace(/(^|[\s(])-([০-৯\d]+)/g, '$1মাইনাস $2') // শূন্যের নিচের তাপমাত্রা (-৬°C -> মাইনাস ৬ ডিগ্রি)
         .replace(/([০-৯\d]+)\.([০-৯\d]+)/g, '$1 দশমিক $2') // দশমিক সংখ্যা যাতে ভেঙে না যায় (২.৫ -> ২ দশমিক ৫)
         .replace(/([০-৯\d]+)টা\s*[-–—]?\s*র\s+দিকে/g, '$1টার দিকে')
         .replace(/([০-৯\d]+)টা\s*[-–—]?\s*র\s+মধ্যে/g, '$1টার মধ্যে')
