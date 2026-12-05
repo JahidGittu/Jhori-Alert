@@ -2050,6 +2050,7 @@ function updateRainMeter(data, nowMs = Date.now()) {
     // ১৫-মিনিট স্লটেও যদি আগামী ৩ ঘণ্টায় তীব্র বৃষ্টি বা ঝড়ো হাওয়া থাকে তা বিবেচনা করা
     const upcoming15 = getUpcomingRainSteps(data, nowMs, 180);
     for (const st of upcoming15) {
+        if (safeNumber(st.prob, 0) > maxProb) maxProb = Math.round(safeNumber(st.prob, 0));
         if (st.precipMmH > maxPrecip) maxPrecip = st.precipMmH;
         if (st.code > maxCode) maxCode = st.code;
         if (safeNumber(st.windSpeed, 0) > maxWind) maxWind = safeNumber(st.windSpeed, 0);
