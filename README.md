@@ -1,4 +1,4 @@
-# 🌧️ ঝড়ি এলার্ট • Jhori Alert (v2.5.1)
+# 🌧️ ঝড়ি এলার্ট • Jhori Alert (v2.5.2)
 ### বাংলাদেশের সকল এলাকার জন্য ইউনিফাইড ওয়েদার ইঞ্জিন, ১৫-মিনিট প্রিসিশন বৃষ্টির পূর্বাভাস ও বাংলা ভয়েস এলার্ট অ্যাপ
 
 <p align="center">
@@ -6,10 +6,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert-v2.5.1.apk">
-    <img src="https://img.shields.io/badge/Download_APK-v2.5.1_Latest-38bdf8?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
+  <a href="https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert-v2.5.2.apk">
+    <img src="https://img.shields.io/badge/Download_APK-v2.5.2_Latest-38bdf8?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" />
   </a>
-  <img src="https://img.shields.io/badge/Version-v2.5.1-emerald?style=for-the-badge" alt="Version 2.5.1" />
+  <img src="https://img.shields.io/badge/Version-v2.5.2-emerald?style=for-the-badge" alt="Version 2.5.1" />
   <img src="https://img.shields.io/badge/Platform-Android_APK_%7C_PWA-blueviolet?style=for-the-badge" alt="Platform" />
   <img src="https://img.shields.io/badge/Offline_Ready-100%25-green?style=for-the-badge" alt="Offline Ready" />
 </p>
@@ -21,7 +21,7 @@
 
 ---
 
-## 🌟 প্রধান প্রধান ফিচারসমূহ (v2.5.1)
+## 🌟 প্রধান প্রধান ফিচারসমূহ (v2.5.2)
 
 ### 🎯 ১. একক কেন্দ্রীয় মেটিওরোলজি ইঞ্জিন (Single Source of Truth)
 - Open-Meteo স্ট্যান্ডার্ড API-এর `current`, `hourly`, `minutely_15` ও `daily` (সূর্যোদয়/সূর্যাস্ত) ডেটা একক WMO কোড ও মি.মি./ঘণ্টা মানদণ্ডে প্রক্রিয়াকরণ।
@@ -51,8 +51,8 @@
 ## 📥 সরাসরি APK ডাউনলোড ও ইনস্টলেশন
 
 1. সর্বশেষ সাইনড APK ফাইলটি ডাউনলোড করুন:
-   - 👉 **[Jhori-Alert-v2.5.1.apk সরাসরি ডাউনলোড করুন](https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert-v2.5.1.apk)**
-2. আপনার ফোনের **Downloads** ফোল্ডার থেকে `Jhori-Alert-v2.5.1.apk` ওপেন করে **Install** এ চাপুন।
+   - 👉 **[Jhori-Alert-v2.5.2.apk সরাসরি ডাউনলোড করুন](https://github.com/JahidGittu/Jhori-Alert-App/releases/latest/download/Jhori-Alert-v2.5.2.apk)**
+2. আপনার ফোনের **Downloads** ফোল্ডার থেকে `Jhori-Alert-v2.5.2.apk` ওপেন করে **Install** এ চাপুন।
 3. প্রথমবার চালু করে আপনার বিভাগ, জেলা ও উপজেলা সিলেক্ট করে **"শুরু করুন"** চাপুন।
 
 ---

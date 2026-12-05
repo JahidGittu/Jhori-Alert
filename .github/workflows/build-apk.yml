@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.5.1"
+  APP_VERSION: "2.5.2"
 
 jobs:
   build-apk:
@@ -1157,7 +1157,7 @@ jobs:
           const fs = require('fs');
           const token = process.env.PUBLIC_TOKEN;
           const repo = 'JahidGittu/Jhori-Alert-App';
-          const appVersion = process.env.APP_VERSION || '2.5.1';
+          const appVersion = process.env.APP_VERSION || '2.5.2';
           const apkFileName = `Jhori-Alert-v${appVersion}.apk`;
           const apkPath = `output/${apkFileName}`;
           const runNum = process.env.RUN_NUMBER || '1';

@@ -853,7 +853,7 @@ const BD_DIVISIONS = {
 // অ্যাপ কনস্ট্যান্ট ও সময়/ভাষা হেল্পার (v2.5.0)
 // ============================================
 
-const JHORI_APP_VERSION = '2.5.1';
+const JHORI_APP_VERSION = '2.5.2';
 const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000; // Asia/Dhaka = স্থায়ী UTC+06:00 (DST নেই)
 
 // বাংলা সংখ্যা কনভার্টার
