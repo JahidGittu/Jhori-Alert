@@ -1484,7 +1484,7 @@ async function getGPSLocation() {
             const accuracy = pos.coords.accuracy || 25;
 
             const { nearestInfo, minDist } = findNearestBangladeshUpazila(userLat, userLon);
-            if (minDist <= 60) {
+            if (minDist <= 85) {
                 finalizeDetectedLocation(btn, { ...nearestInfo, lat: userLat, lon: userLon }, {
                     isNetworkFallback: false,
                     accuracy
@@ -1540,7 +1540,7 @@ async function getGPSLocation() {
         const accuracy = pos.coords.accuracy || 50;
         const { nearestInfo, minDist } = findNearestBangladeshUpazila(userLat, userLon);
 
-        if (minDist <= 60) {
+        if (minDist <= 85) {
             finalizeDetectedLocation(btn, { ...nearestInfo, lat: userLat, lon: userLon }, {
                 isNetworkFallback: false,
                 accuracy
