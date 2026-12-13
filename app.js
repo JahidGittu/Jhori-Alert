@@ -1,10 +1,10 @@
 // ============================================
-// ঝড়ি এলার্ট (Jhori Alert) v2.6.3
-// এন্টারপ্রাইজ সর্ব-ঋতু ইউনিফাইড ওয়েদার ইঞ্জিন, নেটিভ GPS ও প্রাকৃতিক বাংলা ভয়েস
+// ঝড়ি এলার্ট (Jhori Alert) v2.6.4
+// এন্টারপ্রাইজ সর্ব-ঋতু ইউনিফাইড ওয়েদার ইঞ্জিন, ৫-মডেল কনসেনসাস, নেটিভ GPS ও প্রাকৃতিক বাংলা ভয়েস
 // ============================================
 
 // CI বিল্ডের সময় ইনজেক্ট করা মেটাডেটা
-const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.6.3';
+const APP_VERSION = typeof JHORI_APP_VERSION !== 'undefined' ? JHORI_APP_VERSION : '2.6.4';
 const APP_BUILD_ID = '__BUILD_ID__';
 const APP_COMMIT_SHA = '__COMMIT_SHA__';
 
@@ -96,9 +96,297 @@ window.addEventListener('error', function(e) {
 // সবাই ঠিক এই একটি ইঞ্জিনের একই WMO ও মি.মি./ঘণ্টা মানদণ্ড ব্যবহার করে।
 // ============================================================
 
+const WEATHER_CONSENSUS_MODELS = [
+    'ecmwf_ifs025',
+    'gfs_seamless',
+    'icon_seamless',
+    'ukmo_seamless',
+    'gem_seamless'
+];
+
+function calcMedian(sortedNums) {
+    if (!sortedNums || sortedNums.length === 0) return null;
+    const mid = Math.floor(sortedNums.length / 2);
+    return sortedNums.length % 2 === 1
+        ? sortedNums[mid]
+        : (sortedNums[mid - 1] + sortedNums[mid]) / 2;
+}
+
+function calcTrimmedMean(nums) {
+    if (!nums || nums.length === 0) return null;
+    const sorted = [...nums].sort((a, b) => a - b);
+    if (sorted.length >= 4) {
+        const inner = sorted.slice(1, -1);
+        return inner.reduce((a, b) => a + b, 0) / inner.length;
+    }
+    return calcMedian(sorted);
+}
+
+function detectWeatherModels(section) {
+    if (!section || typeof section !== 'object') return [];
+    const found = WEATHER_CONSENSUS_MODELS.filter(m => Array.isArray(section[`precipitation_${m}`]));
+    if (found.length > 0) return found;
+    return Object.keys(section)
+        .filter(k => k.startsWith('precipitation_') && !k.startsWith('precipitation_probability') && !k.startsWith('precipitation_sum'))
+        .map(k => k.slice('precipitation_'.length));
+}
+
+function computeConsensusPrecipAndCode({ ratesMmH, probs, codes, cloud, hasFogCount }) {
+    const validRates = ratesMmH.filter(v => v !== null && v >= 0);
+    const sortedRates = [...validRates].sort((a, b) => a - b);
+    const medianRate = calcMedian(sortedRates) ?? 0;
+    const trimmedRate = calcTrimmedMean(sortedRates) ?? 0;
+
+    const rainCount = validRates.filter(v => v >= 0.4).length;
+    const modRainCount = validRates.filter(v => v >= 1.5).length;
+    const drizzleCount = validRates.filter(v => v >= 0.1).length;
+
+    let rateMmH = medianRate;
+    if (rainCount >= 3) {
+        rateMmH = Math.max(medianRate, trimmedRate);
+    } else if (modRainCount >= 2 && sortedRates.length >= 2) {
+        const secondHigh = sortedRates[sortedRates.length - 2];
+        rateMmH = Math.max(trimmedRate, secondHigh * 0.65);
+    } else if (rainCount === 2) {
+        rateMmH = Math.max(medianRate, trimmedRate * 0.85);
+    } else if (drizzleCount >= 3) {
+        rateMmH = medianRate;
+    }
+    rateMmH = Number(Math.max(0, rateMmH).toFixed(2));
+
+    let prob = null;
+    const validProbs = (probs || []).filter(v => v !== null && v >= 0);
+    if (validProbs.length > 0) {
+        prob = Math.round(Math.min(100, Math.max(0, calcTrimmedMean(validProbs))));
+    }
+
+    const validCodes = (codes || []).filter(c => c !== null);
+    const thunderCodes = validCodes.filter(c => c >= 95);
+    const sleetCodes = validCodes.filter(c => c === 66 || (c >= 71 && c <= 77) || c === 85 || c === 86);
+    const showerDominant = validCodes.filter(c => c >= 80 && c <= 82).length >= 2;
+
+    let code = 0;
+    const allowThunder = thunderCodes.length >= 2 ||
+        (thunderCodes.length === 1 && rateMmH >= 1.5 && (prob === null || prob >= 55));
+
+    if (allowThunder) {
+        const hailCodes = thunderCodes.filter(c => c === 96 || c === 99);
+        code = (hailCodes.length >= 2 || (hailCodes.length === 1 && rateMmH >= 5.0)) ? hailCodes[0] : 95;
+    } else if (sleetCodes.length >= 2 && rateMmH >= 0.1) {
+        code = sleetCodes[0];
+    } else if (rateMmH >= 0.1 && (prob === null || prob >= 25 || rainCount >= 2 || rateMmH >= 0.4)) {
+        if (rateMmH >= 5.0) code = showerDominant ? 82 : 65;
+        else if (rateMmH >= 1.5) code = showerDominant ? 81 : 63;
+        else if (rateMmH >= 0.4) code = showerDominant ? 80 : 61;
+        else code = rateMmH >= 0.25 ? 53 : 51;
+    } else if (hasFogCount >= 2) {
+        code = validCodes.filter(c => c === 48).length >= 2 ? 48 : 45;
+    } else {
+        const cCloud = cloud !== null ? cloud : 50;
+        if (cCloud < 15) code = 0;
+        else if (cCloud < 45) code = 1;
+        else if (cCloud < 75) code = 2;
+        else code = 3;
+    }
+
+    return { rateMmH, prob, code };
+}
+
 function normalizeWeatherPayload(raw) {
     if (!raw || typeof raw !== 'object') return raw;
     const data = raw;
+    if (data._consensusNormalized) return data;
+
+    // ১. মাল্টি-মডেল কনসেনসাস (ECMWF + NOAA GFS + DWD ICON + UKMO + CMC GEM)
+    const hourlyModels = detectWeatherModels(data.hourly);
+    if (hourlyModels.length >= 2 && data.hourly && Array.isArray(data.hourly.time)) {
+        const h = data.hourly;
+        const len = h.time.length;
+        const collect = (field, idx) => hourlyModels
+            .map(m => safeNumber(h[`${field}_${m}`]?.[idx], null))
+            .filter(v => v !== null);
+
+        const outTemp = new Array(len);
+        const outApparent = new Array(len);
+        const outHumidity = new Array(len);
+        const outDew = new Array(len);
+        const outVis = new Array(len);
+        const outCloud = new Array(len);
+        const outWind = new Array(len);
+        const outGust = new Array(len);
+        const outPrecip = new Array(len);
+        const outProb = new Array(len);
+        const outCode = new Array(len);
+        const outIsDay = new Array(len);
+
+        for (let i = 0; i < len; i++) {
+            const temps = collect('temperature_2m', i);
+            const apps = collect('apparent_temperature', i);
+            const hums = collect('relative_humidity_2m', i);
+            const dews = collect('dew_point_2m', i);
+            const viss = collect('visibility', i);
+            const clouds = collect('cloud_cover', i);
+            const winds = collect('wind_speed_10m', i);
+            const gusts = collect('wind_gusts_10m', i);
+            const isDays = collect('is_day', i);
+
+            outTemp[i] = temps.length ? Number(calcTrimmedMean(temps).toFixed(1)) : null;
+            outApparent[i] = apps.length ? Number(calcTrimmedMean(apps).toFixed(1)) : outTemp[i];
+            outHumidity[i] = hums.length ? Math.round(calcTrimmedMean(hums)) : null;
+            outDew[i] = dews.length ? Number(calcTrimmedMean(dews).toFixed(1)) : null;
+            outVis[i] = viss.length ? Math.round(calcTrimmedMean(viss)) : null;
+            outCloud[i] = clouds.length ? Math.round(calcTrimmedMean(clouds)) : 50;
+
+            const sortedW = [...winds].sort((a, b) => a - b);
+            const sortedG = [...gusts].sort((a, b) => a - b);
+            const galeWCount = sortedW.filter(v => v >= 45).length;
+            const galeGCount = sortedG.filter(v => v >= 62).length;
+            outWind[i] = sortedW.length
+                ? Number((galeWCount >= 2 ? sortedW[sortedW.length - 2] : calcTrimmedMean(sortedW)).toFixed(1))
+                : 0;
+            outGust[i] = sortedG.length
+                ? Number((galeGCount >= 2 ? sortedG[sortedG.length - 2] : calcTrimmedMean(sortedG)).toFixed(1))
+                : 0;
+
+            outIsDay[i] = isDays.length
+                ? (isDays.filter(v => v === 1).length >= Math.ceil(isDays.length / 2) ? 1 : 0)
+                : null;
+
+            const rates = hourlyModels.map(m => Math.max(0, safeNumber(h[`precipitation_${m}`]?.[i], 0)));
+            const probs = hourlyModels.map(m => safeNumber(h[`precipitation_probability_${m}`]?.[i], null));
+            const codes = hourlyModels.map(m => safeNumber(h[`weather_code_${m}`]?.[i] ?? h[`weathercode_${m}`]?.[i], null));
+            const fogCount = codes.filter(c => c === 45 || c === 48).length;
+
+            const cons = computeConsensusPrecipAndCode({
+                ratesMmH: rates,
+                probs,
+                codes,
+                cloud: outCloud[i],
+                hasFogCount: fogCount
+            });
+            outPrecip[i] = cons.rateMmH;
+            outProb[i] = cons.prob ?? 0;
+            outCode[i] = cons.code;
+        }
+
+        h.temperature_2m = outTemp;
+        h.apparent_temperature = outApparent;
+        h.relative_humidity_2m = outHumidity;
+        h.dew_point_2m = outDew;
+        h.visibility = outVis;
+        h.cloud_cover = outCloud;
+        h.wind_speed_10m = outWind;
+        h.wind_gusts_10m = outGust;
+        h.precipitation = outPrecip;
+        h.precipitation_probability = outProb;
+        h.weather_code = outCode;
+        if (outIsDay.some(v => v !== null)) h.is_day = outIsDay;
+
+        // ঘণ্টা অনুযায়ী কনসেনসাস মেটা ম্যাপ (minutely_15 কনসেনসাসের জন্য)
+        const hourCloudMap = new Map();
+        const hourProbMap = new Map();
+        for (let i = 0; i < len; i++) {
+            const key = String(h.time[i]).slice(0, 13);
+            hourCloudMap.set(key, outCloud[i]);
+            hourProbMap.set(key, outProb[i]);
+        }
+
+        const m15Models = detectWeatherModels(data.minutely_15);
+        if (m15Models.length >= 2 && data.minutely_15 && Array.isArray(data.minutely_15.time)) {
+            const m15 = data.minutely_15;
+            const mLen = m15.time.length;
+            const mPrecip = new Array(mLen);
+            const mCode = new Array(mLen);
+
+            for (let i = 0; i < mLen; i++) {
+                const hk = String(m15.time[i]).slice(0, 13);
+                const hCloud = hourCloudMap.has(hk) ? hourCloudMap.get(hk) : 50;
+                const hProb = hourProbMap.has(hk) ? hourProbMap.get(hk) : null;
+                const ratesMmH = m15Models.map(m => Math.max(0, safeNumber(m15[`precipitation_${m}`]?.[i], 0)) * 4);
+                const codes = m15Models.map(m => safeNumber(m15[`weather_code_${m}`]?.[i] ?? m15[`weathercode_${m}`]?.[i], null));
+                const fogCount = codes.filter(c => c === 45 || c === 48).length;
+
+                const cons = computeConsensusPrecipAndCode({
+                    ratesMmH,
+                    probs: hProb !== null ? [hProb] : [],
+                    codes,
+                    cloud: hCloud,
+                    hasFogCount: fogCount
+                });
+                mPrecip[i] = Number((cons.rateMmH / 4).toFixed(2));
+                mCode[i] = cons.code;
+            }
+            m15.precipitation = mPrecip;
+            m15.weather_code = mCode;
+        }
+
+        // daily sunrise/sunset নর্মালাইজ
+        if (data.daily && (!Array.isArray(data.daily.sunrise) || !Array.isArray(data.daily.sunset))) {
+            const srKey = Object.keys(data.daily).find(k => k.startsWith('sunrise_'));
+            const ssKey = Object.keys(data.daily).find(k => k.startsWith('sunset_'));
+            if (srKey) data.daily.sunrise = data.daily[srKey];
+            if (ssKey) data.daily.sunset = data.daily[ssKey];
+        }
+
+        // current স্ন্যাপশটকে কনসেনসাস ডেটার সাথে সিঙ্ক করা (যাতে ১টি মডেলের ভুয়া ঝড় বা কোল্ড-পুল না আসে)
+        if (data.current && typeof data.current.time === 'string') {
+            const c = data.current;
+            const curMs = safeParseDhakaISO(c.time);
+            const hIdx = findCurrentHourIndex(h, isNaN(curMs) ? Date.now() : curMs);
+            if (hIdx >= 0) {
+                const nextIdx = Math.min(len - 1, hIdx + 1);
+                const curParts = !isNaN(curMs) ? safeGetDhakaParts(curMs) : { minute: 0 };
+                const frac = Math.min(1, Math.max(0, (curParts.minute || 0) / 60));
+                const lerp = (arr) => {
+                    const a = safeNumber(arr?.[hIdx], null);
+                    const b = safeNumber(arr?.[nextIdx], a);
+                    return (a !== null && b !== null) ? (a + (b - a) * frac) : a;
+                };
+
+                const consTemp = lerp(h.temperature_2m);
+                const consApp = lerp(h.apparent_temperature);
+                const consHum = lerp(h.relative_humidity_2m);
+                const consDew = lerp(h.dew_point_2m);
+                const consCloud = lerp(h.cloud_cover);
+                const consWind = lerp(h.wind_speed_10m);
+                const consGust = lerp(h.wind_gusts_10m);
+
+                if (consTemp !== null) c.temperature_2m = Number(consTemp.toFixed(1));
+                if (consApp !== null) c.apparent_temperature = Number(consApp.toFixed(1));
+                if (consHum !== null) c.relative_humidity_2m = Math.round(consHum);
+                if (consDew !== null) c.dew_point_2m = Number(consDew.toFixed(1));
+                if (consCloud !== null) c.cloud_cover = Math.round(consCloud);
+                if (consWind !== null) c.wind_speed_10m = Number(consWind.toFixed(1));
+                if (consGust !== null) c.wind_gusts_10m = Number(consGust.toFixed(1));
+                if (h.is_day && h.is_day[hIdx] !== undefined && h.is_day[hIdx] !== null) {
+                    c.is_day = h.is_day[hIdx];
+                }
+
+                let m15Idx = -1;
+                if (data.minutely_15 && Array.isArray(data.minutely_15.time)) {
+                    m15Idx = data.minutely_15.time.indexOf(c.time);
+                    if (m15Idx < 0 && !isNaN(curMs)) {
+                        for (let mi = 0; mi < data.minutely_15.time.length; mi++) {
+                            const tMs = safeParseDhakaISO(data.minutely_15.time[mi]);
+                            if (!isNaN(tMs) && tMs <= curMs) m15Idx = mi;
+                            else if (tMs > curMs) break;
+                        }
+                    }
+                }
+
+                if (m15Idx >= 0) {
+                    c.interval = 900;
+                    c.precipitation = safeNumber(data.minutely_15.precipitation?.[m15Idx], 0);
+                    c.weather_code = safeNumber(data.minutely_15.weather_code?.[m15Idx], h.weather_code[hIdx]);
+                } else {
+                    const intervalSec = safeNumber(c.interval, 900) || 900;
+                    c.precipitation = Number((safeNumber(h.precipitation?.[hIdx], 0) * (intervalSec / 3600)).toFixed(2));
+                    c.weather_code = safeNumber(h.weather_code?.[hIdx], 0);
+                }
+            }
+        }
+        data._consensusNormalized = true;
+    }
 
     if (data.current) {
         const c = data.current;
@@ -369,8 +657,9 @@ function classifyWeather({
         };
     }
 
-    // ৭. গুঁড়ি গুঁড়ি বৃষ্টি (WMO 51-57 বা >= ০.৩ মি.মি./ঘণ্টা, অথবা >= ০.১ মি.মি. সাথে >= ২০% সম্ভাবনা)
-    if ((cCode >= 51 && cCode <= 57) || rate >= 0.3 || (rate >= 0.1 && (cProb === null || cProb >= 20))) {
+    // ৭. গুঁড়ি গুঁড়ি বৃষ্টি (সম্ভাবনা >= ২০% বা নিশ্চিত হার >= ০.৫ মি.মি./ঘণ্টা না হলে ০%–১৮% সম্ভাবনায় মিথ্যা বৃষ্টি দেখানো হবে না)
+    const drizzleAllowed = (cProb === null || cProb >= 20 || rate >= 0.5);
+    if (drizzleAllowed && ((cCode >= 51 && cCode <= 57) || rate >= 0.3 || rate >= 0.1)) {
         return {
             tier: 'drizzle',
             severity: 1,
@@ -600,9 +889,11 @@ function getCurrentWeatherSnapshot(data, nowMs = Date.now()) {
 // এলার্টের যোগ্য বৃষ্টি বা ঝড় কিনা (app.js, sw.js ও Android Java — তিন জায়গায় ১:১ সামঞ্জস্য)
 function isAlertWorthyRain(step) {
     if (!step) return false;
-    return step.code >= 95 ||
-        (step.precipMmH >= 0.8 && step.prob >= 45) ||
-        step.precipMmH >= 1.5;
+    const prob = safeNumber(step.prob, 0);
+    return (step.code >= 95 && (prob >= 30 || step.precipMmH >= 0.5)) ||
+        (step.precipMmH >= 0.8 && prob >= 45) ||
+        (step.precipMmH >= 1.5 && prob >= 30) ||
+        step.precipMmH >= 2.5;
 }
 
 function isAlertWorthyWind(step) {
@@ -1930,19 +2221,25 @@ async function fetchWeatherData({ throwOnError = false } = {}) {
 
     const { lat, lon } = appState.location;
 
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+    const modelsParam = WEATHER_CONSENSUS_MODELS.join(',');
+    const commonQuery = `latitude=${lat}&longitude=${lon}` +
         `&current=temperature_2m,relative_humidity_2m,dew_point_2m,apparent_temperature,precipitation,rain,showers,weather_code,wind_speed_10m,wind_gusts_10m,cloud_cover,is_day` +
-        `&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,visibility,apparent_temperature,precipitation_probability,precipitation,rain,showers,weather_code,wind_speed_10m,wind_gusts_10m,cloud_cover,is_day` +
+        `&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,visibility,apparent_temperature,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,cloud_cover,is_day` +
         `&minutely_15=precipitation,weather_code` +
         `&daily=sunrise,sunset,precipitation_sum,precipitation_probability_max` +
         `&timezone=Asia/Dhaka&forecast_days=3`;
+    const url = `https://api.open-meteo.com/v1/forecast?${commonQuery}&models=${modelsParam}`;
+    const fallbackUrl = `https://api.open-meteo.com/v1/forecast?${commonQuery}`;
 
     const runFetch = async () => {
         const controller = new AbortController();
-        const fetchTimeout = setTimeout(() => controller.abort(), 8000);
+        const fetchTimeout = setTimeout(() => controller.abort(), 10000);
 
         try {
-            const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+            let response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+            if (!response.ok) {
+                response = await fetch(fallbackUrl, { signal: controller.signal, cache: 'no-store' });
+            }
             clearTimeout(fetchTimeout);
             if (!response.ok) throw new Error('Open-Meteo HTTP ' + response.status);
 
@@ -2223,7 +2520,7 @@ function updateRainMeter(data, nowMs = Date.now()) {
     const peakWindDisplay = Math.round(Math.max(maxWind, maxGust));
     const isSleetCode = maxCode === 66 || (maxCode >= 71 && maxCode <= 77) || maxCode === 85 || maxCode === 86;
 
-    if (maxCode >= 95) {
+    if (maxCode >= 95 && (displayProb >= 30 || maxPrecip >= 0.5)) {
         fill.classList.add('high');
         value.style.color = '#ef4444';
         text.textContent = 'আগামী ৩ ঘণ্টায় বজ্রসহ ঝড়বৃষ্টির আশঙ্কা! নিরাপদ আশ্রয়ে থাকুন।';
@@ -2235,7 +2532,7 @@ function updateRainMeter(data, nowMs = Date.now()) {
         fill.classList.add('high');
         value.style.color = '#ef4444';
         text.textContent = `অতি ভারী বৃষ্টির আশঙ্কা (${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি./ঘণ্টা)! নিরাপদ আশ্রয়ে থাকুন।`;
-    } else if (maxPrecip >= 5.0 || maxCode === 65 || maxCode === 67 || maxCode === 82) {
+    } else if ((maxPrecip >= 5.0 || maxCode === 65 || maxCode === 67 || maxCode === 82) && (displayProb >= 30 || maxPrecip >= 5.0)) {
         fill.classList.add('high');
         value.style.color = '#f97316';
         text.textContent = 'ভারী বৃষ্টির আশঙ্কা আছে! জরুরি প্রয়োজন ছাড়া বের হবেন না, ছাতা সাথে রাখুন।';
@@ -2247,15 +2544,15 @@ function updateRainMeter(data, nowMs = Date.now()) {
         fill.classList.add('medium');
         value.style.color = '#38bdf8';
         text.textContent = 'হালকা শিলা বা তুষারজাতীয় বৃষ্টিপাত হতে পারে। সাবধানে চলাচল করুন।';
-    } else if (maxPrecip >= 1.5 || maxCode === 63 || maxCode === 81) {
+    } else if ((maxPrecip >= 1.5 || maxCode === 63 || maxCode === 81) && (displayProb >= 30 || maxPrecip >= 2.0)) {
         fill.classList.add('medium');
         value.style.color = '#f59e0b';
         text.textContent = 'আগামী ৩ ঘণ্টায় মাঝারি বৃষ্টি হতে পারে। সাথে ছাতা রাখুন।';
-    } else if (maxPrecip >= 0.4 || maxCode === 61 || maxCode === 80) {
+    } else if ((maxPrecip >= 0.4 || maxCode === 61 || maxCode === 80) && (displayProb >= 25 || maxPrecip >= 0.8)) {
         fill.classList.add('medium');
         value.style.color = '#38bdf8';
         text.textContent = 'হালকা বৃষ্টি হতে পারে। বাইরে বের হলে ছাতা রাখলে ভালো।';
-    } else if (maxSeverity >= 1 || (maxCode >= 51 && maxCode <= 57) || (maxPrecip >= 0.1 && displayProb >= 20)) {
+    } else if ((maxSeverity >= 1 || (maxCode >= 51 && maxCode <= 57) || maxPrecip >= 0.1) && displayProb >= 25) {
         fill.classList.add('low');
         value.style.color = '#38bdf8';
         text.textContent = 'হালকা গুঁড়ি গুঁড়ি বৃষ্টি হতে পারে।';
@@ -2580,11 +2877,12 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
             const genLabel = typeof toBengaliGenitive === 'function' ? toBengaliGenitive(peakInfo.alertLabel) : (peakInfo.alertLabel + 'র');
             rainDescHtml = `বিশেষ করে <strong>${formatHourBanglaPossessive(peakH)} দিকে</strong> ${genLabel} আশঙ্কা রয়েছে${precipNote}।`;
             spokenRain = `বিশেষ করে ${formatHourBanglaPossessive(peakH)} দিকে ${genLabel} আশঙ্কা রয়েছে`;
-        } else if (peakInfo.severity >= 1) {
+        } else if (peakInfo.severity >= 1 && (peakInfo.severity >= 2 || maxProb >= 25 || maxPrecip >= 0.4)) {
             if (peakInfo.severity >= 2 || maxProb >= 50) anySignificantRain = true;
             const intensity = peakInfo.alertLabel;
             const genIntensity = typeof toBengaliGenitive === 'function' ? toBengaliGenitive(intensity) : (intensity + 'র');
             const precipNote = maxPrecip >= 0.4 ? ` (সর্বোচ্চ ${toBanglaNumber(maxPrecip.toFixed(1))} মি.মি.)` : '';
+            const probClause = maxProb >= 55 ? 'সম্ভাবনা বেশি' : 'হালকা সম্ভাবনা রয়েছে';
 
             if (activeRainIndices.length > 0 && activeRainIndices.length < seg.hours.length) {
                 const firstH = seg.hours[activeRainIndices[0]];
@@ -2594,8 +2892,8 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
                     : `${formatHourBangla(firstH)} থেকে ${formatHourBanglaPossessive(lastH)} মধ্যে`;
 
                 if (activeRainIndices[0] >= 2) {
-                    rainDescHtml = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, <strong>${rangeStr} ${genIntensity}</strong> সম্ভাবনা বেশি${precipNote}।`;
-                    spokenRain = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, ${rangeStr} ${genIntensity} সম্ভাবনা বেশি রয়েছে`;
+                    rainDescHtml = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, <strong>${rangeStr} ${genIntensity}</strong> ${probClause}${precipNote}।`;
+                    spokenRain = `প্রথমভাগে আবহাওয়া শুষ্ক থাকলেও, ${rangeStr} ${genIntensity} ${probClause}`;
                 } else if (activeRainIndices[activeRainIndices.length - 1] <= seg.hours.length - 3) {
                     rainDescHtml = `<strong>${rangeStr} ${intensity}</strong> হতে পারে${precipNote}, পরবর্তীতে বৃষ্টি কমে আসবে।`;
                     spokenRain = `${rangeStr} ${intensity} হতে পারে, পরবর্তীতে বৃষ্টি কমে আসবে`;
@@ -2627,7 +2925,8 @@ function generateIntelligent24HourForecast(hourly, startIdx) {
         const hasMistOnly = peakInfo.severity === 0 && !hasDenseFog && mistyHoursCount > 0;
         const mostlyFoggy = (denseFogHoursCount + mistyHoursCount) >= Math.ceil(seg.hours.length / 2);
 
-        const cardIcon = peakInfo.severity >= 1
+        const hasRealRainCard = peakInfo.severity >= 2 || (peakInfo.severity === 1 && (maxProb >= 25 || maxPrecip >= 0.4));
+        const cardIcon = hasRealRainCard
             ? peakInfo.emoji
             : ((hasDenseFog || mostlyFoggy) ? '🌫️' : (isNightSegment ? (avgCloud >= 40 ? '☁️' : '🌙') : (avgCloud < 15 ? '☀️' : (avgCloud < 40 ? '🌤️' : (avgCloud < 75 ? '⛅' : '☁️')))));
 

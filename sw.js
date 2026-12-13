@@ -1,9 +1,9 @@
 // ============================================
-// ঝড়ি এলার্ট — Service Worker v2.6.3
-// অফলাইন ক্যাশ + ১৫-মিনিট প্রিসিশন সর্ব-ঋতু ব্যাকগ্রাউন্ড এলার্ট
+// ঝড়ি এলার্ট — Service Worker v2.6.4
+// অফলাইন ক্যাশ + ৫-মডেল কনসেনসাস + ১৫-মিনিট প্রিসিশন সর্ব-ঋতু ব্যাকগ্রাউন্ড এলার্ট
 // ============================================
 
-const CACHE_NAME = 'jhori-alert-v31';
+const CACHE_NAME = 'jhori-alert-v32';
 const DATA_CACHE_NAME = 'jhori-data-store';
 const LOCATION_CACHE_KEY = 'jhori-location-data';
 const ALERT_CACHE_KEY = 'jhori-alert-state';
@@ -13,9 +13,9 @@ const DHAKA_OFFSET_MS = 6 * 60 * 60 * 1000;
 const ASSETS = [
     './',
     './index.html',
-    './style.css?v=2.6.3',
-    './data.js?v=2.6.3',
-    './app.js?v=2.6.3',
+    './style.css?v=2.6.4',
+    './data.js?v=2.6.4',
+    './app.js?v=2.6.4',
     './manifest.json',
     './icon.jpg',
     'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'
@@ -169,7 +169,146 @@ function getDhakaPartsSW(ms) {
     };
 }
 
-// ============ Core Background Weather Check (forecast_days=2 + minutely_15) ============
+const WEATHER_CONSENSUS_MODELS_SW = [
+    'ecmwf_ifs025',
+    'gfs_seamless',
+    'icon_seamless',
+    'ukmo_seamless',
+    'gem_seamless'
+];
+
+function calcMedianSW(sortedNums) {
+    if (!sortedNums || sortedNums.length === 0) return null;
+    const mid = Math.floor(sortedNums.length / 2);
+    return sortedNums.length % 2 === 1
+        ? sortedNums[mid]
+        : (sortedNums[mid - 1] + sortedNums[mid]) / 2;
+}
+
+function calcTrimmedMeanSW(nums) {
+    if (!nums || nums.length === 0) return null;
+    const sorted = [...nums].sort((a, b) => a - b);
+    if (sorted.length >= 4) {
+        const inner = sorted.slice(1, -1);
+        return inner.reduce((a, b) => a + b, 0) / inner.length;
+    }
+    return calcMedianSW(sorted);
+}
+
+function computeConsensusPrecipAndCodeSW({ ratesMmH, probs, codes }) {
+    const validRates = ratesMmH.filter(v => v !== null && v >= 0);
+    const sortedRates = [...validRates].sort((a, b) => a - b);
+    const medianRate = calcMedianSW(sortedRates) ?? 0;
+    const trimmedRate = calcTrimmedMeanSW(sortedRates) ?? 0;
+
+    const rainCount = validRates.filter(v => v >= 0.4).length;
+    const modRainCount = validRates.filter(v => v >= 1.5).length;
+    const drizzleCount = validRates.filter(v => v >= 0.1).length;
+
+    let rateMmH = medianRate;
+    if (rainCount >= 3) {
+        rateMmH = Math.max(medianRate, trimmedRate);
+    } else if (modRainCount >= 2 && sortedRates.length >= 2) {
+        rateMmH = Math.max(trimmedRate, sortedRates[sortedRates.length - 2] * 0.65);
+    } else if (rainCount === 2) {
+        rateMmH = Math.max(medianRate, trimmedRate * 0.85);
+    } else if (drizzleCount >= 3) {
+        rateMmH = medianRate;
+    }
+    rateMmH = Number(Math.max(0, rateMmH).toFixed(2));
+
+    let prob = null;
+    const validProbs = (probs || []).filter(v => v !== null && v >= 0);
+    if (validProbs.length > 0) {
+        prob = Math.round(Math.min(100, Math.max(0, calcTrimmedMeanSW(validProbs))));
+    }
+
+    const validCodes = (codes || []).filter(c => c !== null);
+    const thunderCodes = validCodes.filter(c => c >= 95);
+    const allowThunder = thunderCodes.length >= 2 ||
+        (thunderCodes.length === 1 && rateMmH >= 1.5 && (prob === null || prob >= 55));
+
+    let code = 0;
+    if (allowThunder) {
+        const hailCodes = thunderCodes.filter(c => c === 96 || c === 99);
+        code = (hailCodes.length >= 2 || (hailCodes.length === 1 && rateMmH >= 5.0)) ? hailCodes[0] : 95;
+    } else if (rateMmH >= 0.1 && (prob === null || prob >= 25 || rainCount >= 2 || rateMmH >= 0.4)) {
+        if (rateMmH >= 5.0) code = 65;
+        else if (rateMmH >= 1.5) code = 63;
+        else if (rateMmH >= 0.4) code = 61;
+        else code = 51;
+    }
+    return { rateMmH, prob, code };
+}
+
+function normalizeWeatherPayloadSW(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.hourly || !Array.isArray(raw.hourly.time)) return raw;
+    const h = raw.hourly;
+    const models = WEATHER_CONSENSUS_MODELS_SW.filter(m => Array.isArray(h[`precipitation_${m}`]));
+    if (models.length < 2) return raw;
+
+    const len = h.time.length;
+    const outPrecip = new Array(len);
+    const outProb = new Array(len);
+    const outCode = new Array(len);
+    const outWind = new Array(len);
+    const outGust = new Array(len);
+
+    for (let i = 0; i < len; i++) {
+        const rates = models.map(m => Math.max(0, safeNumSW(h[`precipitation_${m}`]?.[i], 0)));
+        const probs = models.map(m => safeNumSW(h[`precipitation_probability_${m}`]?.[i], null));
+        const codes = models.map(m => safeNumSW(h[`weather_code_${m}`]?.[i], null));
+        const cons = computeConsensusPrecipAndCodeSW({ ratesMmH: rates, probs, codes });
+        outPrecip[i] = cons.rateMmH;
+        outProb[i] = cons.prob ?? 0;
+        outCode[i] = cons.code;
+
+        const winds = models.map(m => safeNumSW(h[`wind_speed_10m_${m}`]?.[i], null)).filter(v => v !== null).sort((a, b) => a - b);
+        const gusts = models.map(m => safeNumSW(h[`wind_gusts_10m_${m}`]?.[i], null)).filter(v => v !== null).sort((a, b) => a - b);
+        outWind[i] = winds.length ? (winds.filter(v => v >= 45).length >= 2 ? winds[winds.length - 2] : calcTrimmedMeanSW(winds)) : 0;
+        outGust[i] = gusts.length ? (gusts.filter(v => v >= 62).length >= 2 ? gusts[gusts.length - 2] : calcTrimmedMeanSW(gusts)) : 0;
+    }
+
+    h.precipitation = outPrecip;
+    h.precipitation_probability = outProb;
+    h.weather_code = outCode;
+    h.wind_speed_10m = outWind;
+    h.wind_gusts_10m = outGust;
+
+    const hourProbMap = new Map();
+    for (let i = 0; i < len; i++) {
+        hourProbMap.set(String(h.time[i]).slice(0, 13), outProb[i]);
+    }
+
+    const m15 = raw.minutely_15;
+    if (m15 && Array.isArray(m15.time)) {
+        const mModels = WEATHER_CONSENSUS_MODELS_SW.filter(m => Array.isArray(m15[`precipitation_${m}`]));
+        if (mModels.length >= 2) {
+            const mLen = m15.time.length;
+            const mPrecip = new Array(mLen);
+            const mCode = new Array(mLen);
+            for (let i = 0; i < mLen; i++) {
+                const hk = String(m15.time[i]).slice(0, 13);
+                const hProb = hourProbMap.has(hk) ? hourProbMap.get(hk) : null;
+                const ratesMmH = mModels.map(m => Math.max(0, safeNumSW(m15[`precipitation_${m}`]?.[i], 0)) * 4);
+                const codes = mModels.map(m => safeNumSW(m15[`weather_code_${m}`]?.[i], null));
+                const cons = computeConsensusPrecipAndCodeSW({
+                    ratesMmH,
+                    probs: hProb !== null ? [hProb] : [],
+                    codes
+                });
+                mPrecip[i] = Number((cons.rateMmH / 4).toFixed(2));
+                mCode[i] = cons.code;
+            }
+            m15.precipitation = mPrecip;
+            m15.weather_code = mCode;
+        }
+    }
+
+    return raw;
+}
+
+// ============ Core Background Weather Check (forecast_days=2 + minutely_15 + 5-model consensus) ============
 async function checkWeatherAndAlert() {
     try {
         const location = await getFromCache(LOCATION_CACHE_KEY);
@@ -181,15 +320,19 @@ async function checkWeatherAndAlert() {
             alert15: true, alert30: true, alert60: true
         };
 
-        // forecast_days=2 + wind_gusts_10m যাতে মধ্যরাত ও ঘূর্ণিঝড়/কালবৈশাখী কোনোটিই মিস না হয়
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${location.lat}&longitude=${location.lon}` +
+        const baseQuery = `latitude=${location.lat}&longitude=${location.lon}` +
             `&hourly=precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m` +
             `&minutely_15=precipitation,weather_code` +
             `&timezone=Asia/Dhaka&forecast_days=2`;
+        const url = `https://api.open-meteo.com/v1/forecast?${baseQuery}&models=${WEATHER_CONSENSUS_MODELS_SW.join(',')}`;
+        const fallbackUrl = `https://api.open-meteo.com/v1/forecast?${baseQuery}`;
 
-        const response = await fetch(url, { cache: 'no-store' });
+        let response = await fetch(url, { cache: 'no-store' });
+        if (!response.ok) {
+            response = await fetch(fallbackUrl, { cache: 'no-store' });
+        }
         if (!response.ok) throw new Error('Open-Meteo HTTP ' + response.status);
-        const weatherData = await response.json();
+        const weatherData = normalizeWeatherPayloadSW(await response.json());
 
         await saveToCache(WEATHER_CACHE_KEY, { data: weatherData, timestamp: Date.now() });
         await analyzeAndNotify(weatherData, location, alertSettings);
@@ -269,7 +412,10 @@ async function analyzeAndNotify(weatherData, location, settings, nowMs = Date.no
     const locIn = toBengaliLocativeSW(locationName);
 
     for (const st of steps) {
-        const isRainWorthy = st.code >= 95 || (st.precipMmH >= 0.8 && st.prob >= 45) || st.precipMmH >= 1.5;
+        const isRainWorthy = (st.code >= 95 && (st.prob >= 30 || st.precipMmH >= 0.5)) ||
+            (st.precipMmH >= 0.8 && st.prob >= 45) ||
+            (st.precipMmH >= 1.5 && st.prob >= 30) ||
+            st.precipMmH >= 2.5;
         const isWindWorthy = (st.windSpeed >= 45) || (st.windGust >= 62);
         if (!isRainWorthy && !isWindWorthy) continue;
 

@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  APP_VERSION: "2.6.3"
+  APP_VERSION: "2.6.4"
 
 jobs:
   build-apk:
@@ -137,8 +137,11 @@ jobs:
           import java.net.URL;
           import java.text.Normalizer;
           import java.text.SimpleDateFormat;
+          import java.util.ArrayList;
+          import java.util.Collections;
           import java.util.Date;
           import java.util.HashMap;
+          import java.util.List;
           import java.util.Locale;
           import java.util.Map;
           import java.util.TimeZone;
@@ -148,6 +151,9 @@ jobs:
               public static final String CHANNEL_ID = "jhori_rain_alerts";
               public static final String CHANNEL_NAME = "বৃষ্টি এলার্ট";
               private static final long ALARM_INTERVAL_MS = 15L * 60L * 1000L; // 15 minutes
+              private static final String[] CONSENSUS_MODELS = {
+                  "ecmwf_ifs025", "gfs_seamless", "icon_seamless", "ukmo_seamless", "gem_seamless"
+              };
 
               @Override
               public void onReceive(Context context, Intent intent) {
@@ -189,14 +195,18 @@ jobs:
                               location.optString("name", "আপনার এলাকা"));
                       }
 
-                      // forecast_days=2 + minutely_15 + wind_gusts_10m prevents midnight & cyclone blind spots
-                      String apiUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + lat
+                      // forecast_days=2 + minutely_15 + wind_gusts_10m + 5-model consensus prevents false convective alerts & midnight blind spots
+                      String baseQuery = "https://api.open-meteo.com/v1/forecast?latitude=" + lat
                           + "&longitude=" + lon
                           + "&hourly=precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m"
                           + "&minutely_15=precipitation,weather_code"
                           + "&timezone=Asia/Dhaka&forecast_days=2";
+                      String apiUrl = baseQuery + "&models=" + String.join(",", CONSENSUS_MODELS);
 
                       String response = httpGet(apiUrl);
+                      if (response == null) {
+                          response = httpGet(baseQuery);
+                      }
                       if (response == null) {
                           Log.e(TAG, "HTTP request failed");
                           return;
@@ -205,13 +215,15 @@ jobs:
                       JSONObject data = new JSONObject(response);
                       JSONObject hourly = data.getJSONObject("hourly");
                       JSONArray hTimes = hourly.getJSONArray("time");
-                      JSONArray hProbs = hourly.optJSONArray("precipitation_probability");
-                      JSONArray hPrecips = hourly.optJSONArray("precipitation");
-                      JSONArray hCodes = hourly.has("weather_code")
+
+                      boolean isMultiModel = hourly.has("precipitation_" + CONSENSUS_MODELS[0]);
+                      JSONArray hProbs = isMultiModel ? null : hourly.optJSONArray("precipitation_probability");
+                      JSONArray hPrecips = isMultiModel ? null : hourly.optJSONArray("precipitation");
+                      JSONArray hCodes = isMultiModel ? null : (hourly.has("weather_code")
                           ? hourly.optJSONArray("weather_code")
-                          : hourly.optJSONArray("weathercode");
-                      JSONArray hWinds = hourly.optJSONArray("wind_speed_10m");
-                      JSONArray hGusts = hourly.optJSONArray("wind_gusts_10m");
+                          : hourly.optJSONArray("weathercode"));
+                      JSONArray hWinds = isMultiModel ? null : hourly.optJSONArray("wind_speed_10m");
+                      JSONArray hGusts = isMultiModel ? null : hourly.optJSONArray("wind_gusts_10m");
 
                       Map<String, Integer> hourProbMap = new HashMap<>();
                       Map<String, Double> hourPrecipMap = new HashMap<>();
@@ -222,11 +234,20 @@ jobs:
                           String ts = hTimes.getString(i);
                           if (ts.length() >= 13) {
                               String hk = ts.substring(0, 13);
-                              hourProbMap.put(hk, safeInt(hProbs, i, 0));
-                              hourPrecipMap.put(hk, Math.max(0.0, safeDouble(hPrecips, i, 0.0)));
-                              hourCodeMap.put(hk, safeInt(hCodes, i, 0));
-                              hourWindMap.put(hk, Math.max(0.0, safeDouble(hWinds, i, 0.0)));
-                              hourGustMap.put(hk, Math.max(0.0, safeDouble(hGusts, i, 0.0)));
+                              if (isMultiModel) {
+                                  ConsensusSlot slot = computeHourlyConsensus(hourly, i);
+                                  hourProbMap.put(hk, slot.prob);
+                                  hourPrecipMap.put(hk, slot.precipMmH);
+                                  hourCodeMap.put(hk, slot.code);
+                                  hourWindMap.put(hk, slot.windSpeed);
+                                  hourGustMap.put(hk, slot.windGust);
+                              } else {
+                                  hourProbMap.put(hk, safeInt(hProbs, i, 0));
+                                  hourPrecipMap.put(hk, Math.max(0.0, safeDouble(hPrecips, i, 0.0)));
+                                  hourCodeMap.put(hk, safeInt(hCodes, i, 0));
+                                  hourWindMap.put(hk, Math.max(0.0, safeDouble(hWinds, i, 0.0)));
+                                  hourGustMap.put(hk, Math.max(0.0, safeDouble(hGusts, i, 0.0)));
+                              }
                           }
                       }
 
@@ -253,12 +274,13 @@ jobs:
                       if (data.has("minutely_15")) {
                           JSONObject m15 = data.getJSONObject("minutely_15");
                           JSONArray mTimes = m15.optJSONArray("time");
-                          JSONArray mPrecips = m15.optJSONArray("precipitation");
-                          JSONArray mCodes = m15.has("weather_code")
+                          boolean m15Multi = m15.has("precipitation_" + CONSENSUS_MODELS[0]);
+                          JSONArray mPrecips = m15Multi ? null : m15.optJSONArray("precipitation");
+                          JSONArray mCodes = m15Multi ? null : (m15.has("weather_code")
                               ? m15.optJSONArray("weather_code")
-                              : m15.optJSONArray("weathercode");
+                              : m15.optJSONArray("weathercode"));
 
-                          if (mTimes != null && mPrecips != null && mTimes.length() > 0) {
+                          if (mTimes != null && (m15Multi || mPrecips != null) && mTimes.length() > 0) {
                               processedMinutely = true;
                               for (int i = 0; i < mTimes.length(); i++) {
                                   String ts = mTimes.getString(i);
@@ -274,16 +296,23 @@ jobs:
                                   double windSpeed = hourWindMap.containsKey(hourKey) ? hourWindMap.get(hourKey) : 0.0;
                                   double windGust = hourGustMap.containsKey(hourKey) ? hourGustMap.get(hourKey) : 0.0;
 
-                                  double m15RateMmH = Math.max(0.0, safeDouble(mPrecips, i, 0.0)) * 4.0;
-                                  int m15Code = safeInt(mCodes, i, 0);
+                                  double m15RateMmH;
+                                  int m15Code;
+                                  int hProb = hourProbMap.containsKey(hourKey) ? hourProbMap.get(hourKey) : -1;
+                                  if (m15Multi) {
+                                      ConsensusSlot mSlot = computeMinutelyConsensus(m15, i, hProb);
+                                      m15RateMmH = mSlot.precipMmH;
+                                      m15Code = mSlot.code;
+                                  } else {
+                                      m15RateMmH = Math.max(0.0, safeDouble(mPrecips, i, 0.0)) * 4.0;
+                                      m15Code = safeInt(mCodes, i, 0);
+                                  }
                                   // Merge hourly thunderstorm/heavy rain so minutely_15 never drops severe cells
                                   int code = Math.max(m15Code, hCode >= 95 ? hCode : 0);
                                   double precipMmH = (hCode >= 95 || hPrecip >= 1.5)
                                       ? Math.max(m15RateMmH, hPrecip)
                                       : m15RateMmH;
-                                  int prob = hourProbMap.containsKey(hourKey)
-                                      ? hourProbMap.get(hourKey)
-                                      : (precipMmH >= 0.4 ? 70 : 0);
+                                  int prob = hProb >= 0 ? hProb : (precipMmH >= 0.4 ? 70 : 0);
 
                                   if (evaluateAndNotify(context, prefs, areaName, nowMs, dayFmt, hourFmt,
                                       t, diffMin, precipMmH, prob, code, windSpeed, windGust, alert15, alert30, alert60)) {
@@ -295,17 +324,19 @@ jobs:
 
                       if (!processedMinutely) {
                           for (int i = 0; i < hTimes.length(); i++) {
-                              Date t = isoFmt.parse(hTimes.getString(i));
+                              String ts = hTimes.getString(i);
+                              Date t = isoFmt.parse(ts);
                               if (t == null) continue;
                               long diffMin = (t.getTime() - nowMs) / 60000L;
                               if (diffMin < 5) continue;
                               if (diffMin > 75) break;
 
-                              double precipMmH = Math.max(0.0, safeDouble(hPrecips, i, 0.0));
-                              int prob = safeInt(hProbs, i, 0);
-                              int code = safeInt(hCodes, i, 0);
-                              double windSpeed = Math.max(0.0, safeDouble(hWinds, i, 0.0));
-                              double windGust = Math.max(0.0, safeDouble(hGusts, i, 0.0));
+                              String hk = ts.length() >= 13 ? ts.substring(0, 13) : "";
+                              double precipMmH = hourPrecipMap.containsKey(hk) ? hourPrecipMap.get(hk) : Math.max(0.0, safeDouble(hPrecips, i, 0.0));
+                              int prob = hourProbMap.containsKey(hk) ? hourProbMap.get(hk) : safeInt(hProbs, i, 0);
+                              int code = hourCodeMap.containsKey(hk) ? hourCodeMap.get(hk) : safeInt(hCodes, i, 0);
+                              double windSpeed = hourWindMap.containsKey(hk) ? hourWindMap.get(hk) : Math.max(0.0, safeDouble(hWinds, i, 0.0));
+                              double windGust = hourGustMap.containsKey(hk) ? hourGustMap.get(hk) : Math.max(0.0, safeDouble(hGusts, i, 0.0));
 
                               if (evaluateAndNotify(context, prefs, areaName, nowMs, dayFmt, hourFmt,
                                   t, diffMin, precipMmH, prob, code, windSpeed, windGust, alert15, alert30, alert60)) {
@@ -319,6 +350,150 @@ jobs:
                   } catch (Exception e) {
                       Log.e(TAG, "Weather analysis error: " + e.getMessage(), e);
                   }
+              }
+
+              private static class ConsensusSlot {
+                  double precipMmH;
+                  int prob;
+                  int code;
+                  double windSpeed;
+                  double windGust;
+              }
+
+              private double calcMedianList(List<Double> sorted) {
+                  if (sorted.isEmpty()) return 0.0;
+                  int mid = sorted.size() / 2;
+                  if (sorted.size() % 2 == 1) return sorted.get(mid);
+                  return (sorted.get(mid - 1) + sorted.get(mid)) / 2.0;
+              }
+
+              private double calcTrimmedMeanList(List<Double> vals) {
+                  if (vals.isEmpty()) return 0.0;
+                  List<Double> sorted = new ArrayList<>(vals);
+                  Collections.sort(sorted);
+                  if (sorted.size() >= 4) {
+                      double sum = 0.0;
+                      for (int i = 1; i < sorted.size() - 1; i++) sum += sorted.get(i);
+                      return sum / (sorted.size() - 2);
+                  }
+                  return calcMedianList(sorted);
+              }
+
+              private ConsensusSlot aggregateConsensusSlot(List<Double> ratesMmH, List<Double> probs, List<Integer> codes, List<Double> winds, List<Double> gusts) {
+                  ConsensusSlot slot = new ConsensusSlot();
+                  List<Double> sortedRates = new ArrayList<>(ratesMmH);
+                  Collections.sort(sortedRates);
+                  double medianRate = calcMedianList(sortedRates);
+                  double trimmedRate = calcTrimmedMeanList(sortedRates);
+
+                  int rainCount = 0;
+                  int modRainCount = 0;
+                  int drizzleCount = 0;
+                  for (double r : sortedRates) {
+                      if (r >= 0.4) rainCount++;
+                      if (r >= 1.5) modRainCount++;
+                      if (r >= 0.1) drizzleCount++;
+                  }
+
+                  double rate = medianRate;
+                  if (rainCount >= 3) {
+                      rate = Math.max(medianRate, trimmedRate);
+                  } else if (modRainCount >= 2 && sortedRates.size() >= 2) {
+                      rate = Math.max(trimmedRate, sortedRates.get(sortedRates.size() - 2) * 0.65);
+                  } else if (rainCount == 2) {
+                      rate = Math.max(medianRate, trimmedRate * 0.85);
+                  } else if (drizzleCount >= 3) {
+                      rate = medianRate;
+                  }
+                  slot.precipMmH = Math.max(0.0, rate);
+                  slot.prob = probs.isEmpty() ? -1 : (int) Math.round(Math.min(100.0, Math.max(0.0, calcTrimmedMeanList(probs))));
+
+                  int thunderCount = 0;
+                  int hailCode = 0;
+                  int hailCount = 0;
+                  for (int c : codes) {
+                      if (c >= 95) thunderCount++;
+                      if (c == 96 || c == 99) {
+                          hailCount++;
+                          hailCode = c;
+                      }
+                  }
+                  boolean allowThunder = thunderCount >= 2 ||
+                      (thunderCount == 1 && slot.precipMmH >= 1.5 && (slot.prob < 0 || slot.prob >= 55));
+
+                  if (allowThunder) {
+                      slot.code = (hailCount >= 2 || (hailCount == 1 && slot.precipMmH >= 5.0)) ? hailCode : 95;
+                  } else if (slot.precipMmH >= 0.1 && (slot.prob < 0 || slot.prob >= 25 || rainCount >= 2 || slot.precipMmH >= 0.4)) {
+                      if (slot.precipMmH >= 5.0) slot.code = 65;
+                      else if (slot.precipMmH >= 1.5) slot.code = 63;
+                      else if (slot.precipMmH >= 0.4) slot.code = 61;
+                      else slot.code = 51;
+                  } else {
+                      slot.code = 0;
+                  }
+
+                  if (!winds.isEmpty()) {
+                      List<Double> sw = new ArrayList<>(winds);
+                      Collections.sort(sw);
+                      int galeW = 0;
+                      for (double w : sw) if (w >= 45.0) galeW++;
+                      slot.windSpeed = (galeW >= 2 && sw.size() >= 2) ? sw.get(sw.size() - 2) : calcTrimmedMeanList(sw);
+                  }
+                  if (!gusts.isEmpty()) {
+                      List<Double> sg = new ArrayList<>(gusts);
+                      Collections.sort(sg);
+                      int galeG = 0;
+                      for (double g : sg) if (g >= 62.0) galeG++;
+                      slot.windGust = (galeG >= 2 && sg.size() >= 2) ? sg.get(sg.size() - 2) : calcTrimmedMeanList(sg);
+                  }
+                  return slot;
+              }
+
+              private ConsensusSlot computeHourlyConsensus(JSONObject hourly, int idx) {
+                  List<Double> rates = new ArrayList<>();
+                  List<Double> probs = new ArrayList<>();
+                  List<Integer> codes = new ArrayList<>();
+                  List<Double> winds = new ArrayList<>();
+                  List<Double> gusts = new ArrayList<>();
+                  for (String m : CONSENSUS_MODELS) {
+                      JSONArray pArr = hourly.optJSONArray("precipitation_" + m);
+                      if (pArr != null) rates.add(Math.max(0.0, safeDouble(pArr, idx, 0.0)));
+                      JSONArray prArr = hourly.optJSONArray("precipitation_probability_" + m);
+                      if (prArr != null && idx < prArr.length() && !prArr.isNull(idx)) {
+                          probs.add(Math.max(0.0, safeDouble(prArr, idx, 0.0)));
+                      }
+                      JSONArray cArr = hourly.optJSONArray("weather_code_" + m);
+                      if (cArr != null && idx < cArr.length() && !cArr.isNull(idx)) {
+                          codes.add(safeInt(cArr, idx, 0));
+                      }
+                      JSONArray wArr = hourly.optJSONArray("wind_speed_10m_" + m);
+                      if (wArr != null && idx < wArr.length() && !wArr.isNull(idx)) {
+                          winds.add(Math.max(0.0, safeDouble(wArr, idx, 0.0)));
+                      }
+                      JSONArray gArr = hourly.optJSONArray("wind_gusts_10m_" + m);
+                      if (gArr != null && idx < gArr.length() && !gArr.isNull(idx)) {
+                          gusts.add(Math.max(0.0, safeDouble(gArr, idx, 0.0)));
+                      }
+                  }
+                  ConsensusSlot s = aggregateConsensusSlot(rates, probs, codes, winds, gusts);
+                  if (s.prob < 0) s.prob = 0;
+                  return s;
+              }
+
+              private ConsensusSlot computeMinutelyConsensus(JSONObject m15, int idx, int hourProb) {
+                  List<Double> rates = new ArrayList<>();
+                  List<Double> probs = new ArrayList<>();
+                  if (hourProb >= 0) probs.add((double) hourProb);
+                  List<Integer> codes = new ArrayList<>();
+                  for (String m : CONSENSUS_MODELS) {
+                      JSONArray pArr = m15.optJSONArray("precipitation_" + m);
+                      if (pArr != null) rates.add(Math.max(0.0, safeDouble(pArr, idx, 0.0)) * 4.0);
+                      JSONArray cArr = m15.optJSONArray("weather_code_" + m);
+                      if (cArr != null && idx < cArr.length() && !cArr.isNull(idx)) {
+                          codes.add(safeInt(cArr, idx, 0));
+                      }
+                  }
+                  return aggregateConsensusSlot(rates, probs, codes, Collections.emptyList(), Collections.emptyList());
               }
 
               private double safeDouble(JSONArray arr, int idx, double fallback) {
@@ -340,7 +515,10 @@ jobs:
                   boolean alert15, boolean alert30, boolean alert60
               ) {
                   // Unified rule matching app.js & sw.js 1:1 (Rain + Cyclone/Kalbaishakhi Gales)
-                  boolean rainWorthy = (code >= 95) || (precipMmH >= 0.8 && prob >= 45) || (precipMmH >= 1.5);
+                  boolean rainWorthy = (code >= 95 && (prob >= 30 || precipMmH >= 0.5)) ||
+                      (precipMmH >= 0.8 && prob >= 45) ||
+                      (precipMmH >= 1.5 && prob >= 30) ||
+                      (precipMmH >= 2.5);
                   boolean windWorthy = (windSpeed >= 45.0) || (windGust >= 62.0);
                   if (!rainWorthy && !windWorthy) return false;
 
@@ -1461,7 +1639,7 @@ jobs:
           const storePassword = process.env.KEYSTORE_STORE_PASSWORD || 'jhorialert2026';
           const keyAlias = process.env.KEYSTORE_KEY_ALIAS || 'jhorialert';
           const keyPassword = process.env.KEYSTORE_KEY_PASSWORD || 'jhorialert2026';
-          const appVersion = process.env.APP_VERSION || '2.6.3';
+          const appVersion = process.env.APP_VERSION || '2.6.4';
           const runNumber = process.env.RUN_NUMBER || '1';
 
           const escapeGroovy = (v) => String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -1555,7 +1733,7 @@ jobs:
           const fs = require('fs');
           const token = process.env.PUBLIC_TOKEN;
           const repo = 'JahidGittu/Jhori-Alert-App';
-          const appVersion = process.env.APP_VERSION || '2.6.3';
+          const appVersion = process.env.APP_VERSION || '2.6.4';
           const apkFileName = `Jhori-Alert-v${appVersion}.apk`;
           const apkPath = `output/${apkFileName}`;
           const runNum = process.env.RUN_NUMBER || '1';
