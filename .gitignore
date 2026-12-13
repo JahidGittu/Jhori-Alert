@@ -1,0 +1,15 @@
+# Secrets & Keystores (never commit to git)
+keystore/
+*.keystore
+*.jks
+*.p12
+*.pem
+.env
+.env.*
+
+# Build & Capacitor artifacts
+node_modules/
+android/
+dist/
+output/
+capacitor.config.json

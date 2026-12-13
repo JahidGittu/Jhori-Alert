@@ -1612,7 +1612,7 @@ jobs:
 
           echo "✅ App icons processed for all Android densities"
 
-      - name: Sync & Configure Release Signing (Secret-First)
+      - name: Sync & Configure Release Signing (Secret-Only)
         run: |
           set -euo pipefail
           sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">ঝড়ি এলার্ট<\/string>/g' android/app/src/main/res/values/strings.xml || true
@@ -1620,25 +1620,24 @@ jobs:
           npx cap sync android
 
           mkdir -p android/app
-          if [ -n "${KEYSTORE_BASE64:-}" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > android/app/jhori-release.keystore
-            echo "✅ Loaded release keystore securely from GitHub Secrets"
-          elif [ -f "keystore/jhori-release.keystore" ]; then
-            cp keystore/jhori-release.keystore android/app/jhori-release.keystore
-            echo "::warning::Using repository keystore fallback. Migrate keystore to GitHub Secrets (KEYSTORE_BASE64, KEYSTORE_STORE_PASSWORD, KEYSTORE_KEY_ALIAS, KEYSTORE_KEY_PASSWORD) for stronger security."
-          else
-            echo "::error::Release keystore missing! Set KEYSTORE_BASE64 secret or restore keystore/jhori-release.keystore."
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEYSTORE_STORE_PASSWORD:-}" ] || [ -z "${KEYSTORE_KEY_ALIAS:-}" ] || [ -z "${KEYSTORE_KEY_PASSWORD:-}" ]; then
+            echo "::error::Missing Android signing secrets! Configure KEYSTORE_BASE64, KEYSTORE_STORE_PASSWORD, KEYSTORE_KEY_ALIAS, and KEYSTORE_KEY_PASSWORD in GitHub Actions Secrets."
             exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/jhori-release.keystore
+          echo "✅ Loaded release keystore securely from GitHub Secrets"
 
           node << 'NODEEOF'
           const fs = require('fs');
           const file = 'android/app/build.gradle';
           let content = fs.readFileSync(file, 'utf8');
 
-          const storePassword = process.env.KEYSTORE_STORE_PASSWORD || 'jhorialert2026';
-          const keyAlias = process.env.KEYSTORE_KEY_ALIAS || 'jhorialert';
-          const keyPassword = process.env.KEYSTORE_KEY_PASSWORD || 'jhorialert2026';
+          const storePassword = process.env.KEYSTORE_STORE_PASSWORD;
+          const keyAlias = process.env.KEYSTORE_KEY_ALIAS;
+          const keyPassword = process.env.KEYSTORE_KEY_PASSWORD;
+          if (!storePassword || !keyAlias || !keyPassword) {
+            throw new Error('Missing KEYSTORE_* environment secrets');
+          }
           const appVersion = process.env.APP_VERSION || '2.6.4';
           const runNumber = process.env.RUN_NUMBER || '1';
 
