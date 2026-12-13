@@ -1676,16 +1676,57 @@ jobs:
           KEYSTORE_KEY_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
           KEYSTORE_KEY_PASSWORD: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
 
+      - name: Cache Gradle Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-cap7-${{ hashFiles('.github/workflows/build-apk.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-cap7-
+
       - name: Configure Gradle & Repositories
         run: |
-          mkdir -p ~/.gradle
+          mkdir -p ~/.gradle ~/.gradle/init.d
           cat > ~/.gradle/gradle.properties << 'PROPS'
           org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          org.gradle.workers.max=2
           systemProp.http.keepAlive=true
           systemProp.http.maxConnections=4
           org.gradle.internal.http.socketTimeout=120000
           org.gradle.internal.http.connectionTimeout=120000
           PROPS
+
+          cat > ~/.gradle/init.d/maven-mirror.gradle << 'INITGRADLE'
+          def gcsMirror = "https://maven-central.storage-download.googleapis.com/maven2"
+          gradle.settingsEvaluated { settings ->
+              settings.pluginManagement.repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                      repo.setUrl(uri(gcsMirror))
+                  }
+              }
+              settings.dependencyResolutionManagement.repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                      repo.setUrl(uri(gcsMirror))
+                  }
+              }
+          }
+          allprojects {
+              buildscript {
+                  repositories.all { repo ->
+                      if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                          repo.setUrl(uri(gcsMirror))
+                      }
+                  }
+              }
+              repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository && repo.url.toString().contains("repo.maven.apache.org")) {
+                      repo.setUrl(uri(gcsMirror))
+                  }
+              }
+          }
+          INITGRADLE
 
       - name: Build Signed Android Release APK (Fail-Fast)
         run: |
